@@ -137,6 +137,7 @@ fun RuleEditorDialog(
         matchPattern.isNotBlank() &&
         !extractNotLocal && regexProblem == null && safetyProblem == null
 
+    var picking by remember { mutableStateOf<RuleFolderField?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Pal.Sheet,
@@ -209,6 +210,9 @@ fun RuleEditorDialog(
                     onValueChange = { srcPath = it },
                     label = { Text("Source folder path") },
                     singleLine = true,
+                    trailingIcon = {
+                        TextButton(onClick = { picking = RuleFolderField.SOURCE }) { Text("Browse") }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (bookmarks.isNotEmpty() || (srcType == StorageType.LOCAL && drives.isNotEmpty())) {
@@ -440,6 +444,9 @@ fun RuleEditorDialog(
                     onValueChange = { dstPath = it },
                     label = { Text("Destination folder path") },
                     singleLine = true,
+                    trailingIcon = {
+                        TextButton(onClick = { picking = RuleFolderField.DESTINATION }) { Text("Browse") }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -558,6 +565,26 @@ fun RuleEditorDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+    picking?.let { field ->
+        val source = field == RuleFolderField.SOURCE
+        RuleFolderPicker(
+            field = field,
+            type = if (source) srcType else dstType,
+            path = if (source) srcPath else dstPath,
+            bookmarks = bookmarks,
+            localOnly = action == RuleAction.EXTRACT,
+            onDismiss = { picking = null },
+        ) { folder ->
+            if (source) {
+                srcType = folder.type
+                srcPath = folder.path
+            } else {
+                dstType = folder.type
+                dstPath = folder.path
+            }
+            picking = null
+        }
+    }
 }
 
 private val PHRASE_EXAMPLES = listOf(

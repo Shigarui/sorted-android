@@ -199,6 +199,10 @@ object ManualContent {
                     "Open your destination folder in the other pane, then long-press any file and tap 'Create Auto-Sort Rule from this file'. Sorted pre-fills the file extension, source folder, and destination pane.",
                 ),
                 ManualEntry(
+                    "Choose a source or destination folder",
+                    "Select Browse beside either folder path. Open folders with the D-pad and confirm button, then choose Use this folder. Up goes to the parent. Locations lists phone storage, mounted drives, configured servers, cloud accounts and bookmarks. For Android document providers, add a SAF folder bookmark in Settings first. Cancel keeps your original path. You can also type a path directly.",
+                ),
+                ManualEntry(
                     "Describe It In Plain Words",
                     "At the top of the rule editor, type what you want and tap Apply, e.g. 'delete all files but leave folders and subfolders', 'move pdfs older than 30 days to Documents', 'extract zips and delete the archive', 'move videos bigger than 500 MB to Movies' or 'delete files matching regex ^IMG_\\d+\\.jpg$'. Sorted fills in the fields it understood and lists them; check them and Save. It understands delete / move / copy / extract / sort games, file types (pdfs, .mkv, photos, videos, music, documents, archives, apks), 'all files', 'subfolders', 'older than N hours/days/weeks/months', 'bigger/smaller than N MB', 'to <folder>' / 'from <folder>' (a full path or Download, Documents, Pictures, DCIM, Movies, Music), 'named …', 'matching regex …', and instantly / daily / manually. It runs on the phone; nothing is sent anywhere.",
                 ),
