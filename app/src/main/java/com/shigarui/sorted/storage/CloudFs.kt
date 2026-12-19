@@ -651,6 +651,7 @@ class GDriveFs(tokens: TokenSource) : RemoteFs {
 
 /** Account name for the connection form after sign-in. */
 object CloudAccounts {
+    class RejectedDriveToken : IOException("Drive authorization expired. Sign in again.")
     suspend fun dropbox(tokens: TokenSource): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("https://api.dropboxapi.com/2/users/get_current_account")
             .header("Authorization", "Bearer ${tokens.get()}").post(CloudHttp.EMPTY).build()
@@ -675,6 +676,7 @@ object CloudAccounts {
             if (!res.isSuccessful) {
                 val why = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
                     ?.takeIf { it.isNotBlank() } ?: "HTTP ${res.code}"
+                if (res.code == 401) throw RejectedDriveToken()
                 throw IOException("Google Drive API error (${res.code}): $why")
             }
             JSONObject(body).optJSONObject("user")?.optString("emailAddress").orEmpty()

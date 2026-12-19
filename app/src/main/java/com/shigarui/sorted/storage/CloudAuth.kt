@@ -223,6 +223,11 @@ object GoogleDriveAuth {
     suspend fun authorize(ctx: Context, email: String?): AuthorizationResult =
         Identity.getAuthorizationClient(ctx).authorize(request(email)).await()
 
+    suspend fun clearRejectedToken(ctx: Context, token: String) {
+        val request = com.google.android.gms.auth.api.identity.ClearTokenRequest.builder().setToken(token).build()
+        Identity.getAuthorizationClient(ctx).clearToken(request).await()
+    }
+
     fun resultFromIntent(ctx: Context, data: Intent?): AuthorizationResult =
         Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(data)
 

@@ -272,7 +272,14 @@ fun ConnectionEditorDialog(
             result = false to "Google didn't return a sign-in"
             return
         }
-        user = CloudAccounts.google(token).ifEmpty { throw IOException("Signed in, but couldn't read the Google account") }
+        user = try {
+            CloudAccounts.google(token)
+        } catch (e: CloudAccounts.RejectedDriveToken) {
+            GoogleDriveAuth.clearRejectedToken(ctx, token)
+            user = ""
+            result = false to e.message.orEmpty()
+            return
+        }.ifEmpty { throw IOException("Signed in, but couldn't read the Google account") }
         result = true to "Signed in as $user"
     }
 
@@ -562,8 +569,7 @@ private fun CloudSignInSection(
     onDropboxFinish: () -> Unit,
 ) {
     val setup = when (protocol) {
-        RemoteProtocol.GDRIVE -> "One-time setup: in Google Cloud console enable the Google Drive API, set up the OAuth consent screen, " +
-            "and create an OAuth client of type Android for package com.shigarui.sorted with this build's SHA-1. No key goes into Sorted."
+        RemoteProtocol.GDRIVE -> "Choose a Google account. Sorted requests full Drive access to browse existing files, transfer files and sync rules."
         RemoteProtocol.DROPBOX -> "One-time setup: at dropbox.com/developers/apps create a Scoped access, Full Dropbox app, tick the files.* and " +
             "account_info.read permissions, and paste its App key here."
         else -> "One-time setup: in entra.microsoft.com → App registrations, register an app for personal and work accounts with a " +
