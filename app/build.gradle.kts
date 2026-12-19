@@ -15,7 +15,7 @@ val legalAssets = tasks.register<Sync>("collectLegalNotices") {
 }
 
 android {
-    sourceSets.getByName("main").assets.srcDir(legalAssets)
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/sortedLegal"))
     namespace = "com.shigarui.sorted"
     compileSdk = 36
     // Use the installed NDK's llvm-strip for the bundled native libraries on every ABI.
@@ -59,6 +59,8 @@ android {
         aidl = true
     }
 }
+
+tasks.named("preBuild") { dependsOn(legalAssets) }
 
 kotlin {
     compilerOptions { jvmTarget = JvmTarget.JVM_17 }
