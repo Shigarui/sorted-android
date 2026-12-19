@@ -1542,11 +1542,17 @@ private fun FilePaneView(
         )
     }
 
+    var reading by remember { mutableStateOf<ReaderRequest?>(null) }
+    reading?.let { request -> DocumentReader(request) { reading = null } }
+
     /** A row's normal action: tap, or A on a controller. */
     fun activate(entry: FileEntry, fromController: Boolean = false) {
         onFocus()
+        val kind = if (entry.isDir) null else documentKind(entry.ext)
         if (pane.selectedPaths.isNotEmpty()) {
             pane.selectedPaths = if (entry.path in pane.selectedPaths) pane.selectedPaths - entry.path else pane.selectedPaths + entry.path
+        } else if (kind != null) {
+            reading = ReaderRequest(entry, kind, if (pane.inArchive) pane.archivePath else null)
         } else if (pane.inArchive) {
             if (entry.isDir) {
                 pane.navigateArchiveDir(entry.path)

@@ -142,6 +142,10 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "Read PDF, TXT and Markdown",
+                    "Tap a document or press A in Files. D-pad up/down scrolls. L/R turns pages. X/Y changes zoom or text size. Pan wide PDFs with left/right. In Markdown, Select switches between formatted text and source. Links and images stay offline. B closes the reader. Long-press a local file for Open with… if you prefer another app. Text files are limited to 4 MiB and 100,000 lines. PDFs copied into cache are limited to 128 MiB.",
+                ),
+                ManualEntry(
                     "Bulk rename · remove text without writing regex",
                     "Mark local files or folders with X, then press Y → Bulk rename. On touch, tap the selected count. Pick a suggestion or paste a piece of a name. Exact text treats symbols literally. For [Rev 2], Vary numbers also finds [Rev 10]. Any [tag] removes every bracketed tag. Leave Replace with blank to remove matches. More options adds numbering, prefixes and suffixes. Show pattern reveals the generated expression. Select preview rows to skip them. Fix conflicts before Review, then confirm. Undo is available on the result screen. Existing names are never replaced. Nearby CUE and playlist references are protected where detected. Check related saves, shortcuts and links before renaming.",
                 ),

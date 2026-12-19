@@ -547,6 +547,13 @@ class StorageRouter(
         StorageType.SAF -> emptyList()
     }
 
+    /** Reader owns the stream and closes it on the IO dispatcher. */
+    internal suspend fun readerStream(entry: FileEntry): InputStream =
+        if (entry.storage == StorageType.SAF) {
+            ctx.contentResolver.openInputStream(Uri.parse(entry.uriString ?: entry.path))
+                ?: throw IOException("Document unavailable")
+        } else gOpen(entry.storage, entry.path)
+
     private suspend fun gOpen(type: StorageType, path: String): InputStream = when (type) {
         StorageType.LOCAL -> if (ShizukuBridge.isProtectedAndroidDir(path)) ShizukuBridge.openInputStream(path) else FileInputStream(File(path))
         StorageType.NAS_WEBDAV -> {
