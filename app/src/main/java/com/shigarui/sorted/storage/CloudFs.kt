@@ -157,7 +157,12 @@ private abstract class CloudBase(protected val tokens: TokenSource, private val 
             for (attempt in 0..1) {
                 val req = build(Request.Builder()).header("Authorization", "Bearer ${tokens.get()}").build()
                 // Cancel aborts the request at once, even while waiting for the service to answer.
-                val res = CloudHttp.client.newCall(req).executeCancellable()
+                val call = CloudHttp.client.newCall(req)
+                // Bound all route attempts for one metadata page, never a file transfer.
+                if (req.url.host == DRIVE_HOST && req.method == "GET" && req.url.encodedPath == "/drive/v3/files") {
+                    call.timeout().timeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                val res = call.executeCancellable()
                 if (res.code == 401 && attempt == 0) {
                     res.close()
                     tokens.invalidate()

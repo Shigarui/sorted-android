@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
+import com.shigarui.sorted.storage.driveRouting
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -116,7 +117,7 @@ class CloudSyncManager(
     private val nas: NasClient,
     private val connections: ConnectionManager? = null,
 ) {
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().driveRouting()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)

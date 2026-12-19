@@ -38,7 +38,7 @@ import kotlin.coroutines.resumeWithException
 /** One shared HTTP client for the cloud APIs (Google Drive, Dropbox, Microsoft Graph). */
 object CloudHttp {
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient.Builder().driveRouting()
             .connectionPool(ConnectionPool(8, 60, TimeUnit.SECONDS))
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
