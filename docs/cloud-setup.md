@@ -1,8 +1,15 @@
 # Cloud drives in Sorted: one-time setup
 
 Sorted can browse Google Drive, Dropbox and OneDrive (Settings → Connections → Add connection).
-Each provider first needs a free "app" registered under your own account. Do each one once.
-None of the values below are secrets; Sorted never stores a client secret.
+## Google Drive with the official APK
+
+Open Settings → Connections → Add connection → Google Drive → Sign in with Google. Choose your account and review the full Drive permission. If you agree, authorize access, then test and save the connection. The official release uses Sorted’s registered Android client. You can skip the developer setup shown in version 1.0.0.
+
+Google has not yet verified full Drive access. An unverified-app warning or user limit may apply. Only grant access if you trust the app. You can disconnect in Settings and revoke access at [Google Account connections](https://myaccount.google.com/connections).
+
+## Developer setup and other providers
+
+Dropbox and OneDrive use your own app registrations. For a separately signed Android build, register your own Google client for its package and signing certificate.
 
 | Value Sorted uses | |
 |---|---|
@@ -12,17 +19,9 @@ None of the values below are secrets; Sorted never stores a client secret.
 
 Use `apksigner verify --print-certs Sorted-1.0.0.apk` and copy the SHA-1 digest for the APK you installed.
 
-## Google Drive (about 5 minutes)
+### Google Drive for a separately signed build
 
-1. Go to console.cloud.google.com and create a project (any name, e.g. "Sorted").
-2. APIs & Services → Library → **Google Drive API** → Enable.
-3. Google Auth Platform (OAuth consent screen): External, app name "Sorted", your email as support and developer contact.
-4. Data access → Add scope `https://www.googleapis.com/auth/drive`.
-5. Audience: either add your Google account as a **test user** (sign-in lapses every 7 days and must be redone), or press
-   **Publish app** (In production). For your own use, publishing is simplest: Google shows "Google hasn't verified this app"
-   once; tap Advanced → Go to Sorted.
-6. Clients → Create client → type **Android** → package `com.shigarui.sorted`, SHA-1 above → Create.
-7. In Sorted: Add connection → Google Drive → Sign in with Google → pick your account → Allow → Test → Save.
+Enable the Drive API in your Google Cloud project. Configure OAuth branding and audience, declare the full Drive scope (`https://www.googleapis.com/auth/drive`) and register an Android client using the package and signing SHA-1 above. For a project in Testing, add your test account under Audience. Follow [Google’s verification requirements](https://support.google.com/cloud/answer/13464321) before wider distribution.
 
 ## Dropbox (about 3 minutes)
 
