@@ -1,0 +1,193 @@
+package com.shigarui.sorted
+
+import com.shigarui.sorted.data.AuditLogEntity
+import com.shigarui.sorted.data.AuditStatus
+import com.shigarui.sorted.data.ConflictPolicy
+import com.shigarui.sorted.data.FailedTransferEntity
+import com.shigarui.sorted.data.FolderSortConfigEntity
+import com.shigarui.sorted.data.MatchMode
+import com.shigarui.sorted.data.RuleAction
+import com.shigarui.sorted.data.SortRuleEntity
+import com.shigarui.sorted.data.StorageType
+import com.shigarui.sorted.data.TriggerMode
+import com.shigarui.sorted.rules.ExecutionSink
+import com.shigarui.sorted.rules.RuleExecutor
+import com.shigarui.sorted.storage.FileEntry
+import com.shigarui.sorted.storage.FilePaths
+import com.shigarui.sorted.storage.StorageBackend
+import com.shigarui.sorted.storage.TransferOutcome
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class RuleExecutorTest {
+
+    private class FakeSink(
+        val rules: MutableList<SortRuleEntity> = mutableListOf(),
+        val configs: MutableList<FolderSortConfigEntity> = mutableListOf(),
+    ) : ExecutionSink {
+        val audits = mutableListOf<AuditLogEntity>()
+        val failures = mutableListOf<FailedTransferEntity>()
+        val runCounts = mutableMapOf<String, Int>()
+        var pruneCalls = 0
+
+        override suspend fun getRules(): List<SortRuleEntity> = rules
+        override suspend fun getFolderConfigs(): List<FolderSortConfigEntity> = configs
+        override suspend fun logAudit(entry: AuditLogEntity) { audits += entry }
+        override suspend fun recordRuleRun(ruleId: String, movedDelta: Int) {
+            runCounts[ruleId] = (runCounts[ruleId] ?: 0) + movedDelta
+        }
+        override suspend fun enqueueFailure(item: FailedTransferEntity) {
+            failures.removeAll { it.id == item.id }
+            failures += item
+        }
+        override suspend fun getPendingFailures(): List<FailedTransferEntity> = failures.toList()
+        override suspend fun resolveFailure(id: String) { failures.removeAll { it.id == id } }
+        override suspend fun pruneOldAuditLogs() { pruneCalls++ }
+    }
+
+    private class FakeBackend(
+        val filesByFolder: MutableMap<String, MutableList<FileEntry>> = mutableMapOf(),
+        var shouldFailTransfer: Boolean = false,
+    ) : StorageBackend {
+        val transfers = mutableListOf<String>()
+
+        override suspend fun list(storage: StorageType, path: String, includeSubfolders: Boolean): List<FileEntry> =
+            filesByFolder[path]?.toList() ?: emptyList()
+
+        override suspend fun transferFile(
+            srcType: StorageType,
+            srcPath: String,
+            destType: StorageType,
+            destDirPath: String,
+            action: RuleAction,
+            conflict: ConflictPolicy,
+        ): TransferOutcome {
+            if (shouldFailTransfer) throw IOException("NAS unreachable")
+            val dest = FilePaths.join(destDirPath, FilePaths.name(srcPath))
+            transfers += "$action:$srcPath->$dest"
+            return TransferOutcome.Completed(dest)
+        }
+    }
+
+    @Test
+    fun preparedRulesRespectSafListingScopeAndPriority() = runTest {
+        val a = "content://provider/tree/A"
+        val b = "content://provider/tree/B"
+        val rule = SortRuleEntity(name = "A only", sourceType = StorageType.SAF.name,
+            sourcePath = a, matchPattern = "*", destPath = "/out", priority = 1)
+        val general = rule.copy(id = "all", sourcePath = b, priority = 10, matchPattern = ".jpg, pdf")
+        val specific = general.copy(id = "invoice", priority = 5, matchMode = MatchMode.NAME_GLOB.name,
+            matchPattern = "invoice*.pdf")
+        val files = listOf("invoice1.PDF", "photo.jpg", "invoice2.pdf", ".hidden.jpg", "part.tmp").map {
+            FileEntry(StorageType.SAF, "$b/document/$it", it, false)
+        }
+        val backend = FakeBackend(mutableMapOf(b to files.toMutableList()))
+        val sink = FakeSink(mutableListOf(general, rule, specific))
+        RuleExecutor(backend, sink).runAll(dryRun = true)
+        assertEquals(listOf("invoice", "all", "invoice"), sink.audits.map { it.ruleId })
+    }
+
+    @Test
+    fun directSafRuleNeverActsOnNestedFilesFromRecursiveListing() = runTest {
+        val folder = "content://provider/tree/one"
+        val direct = SortRuleEntity(name = "Top level", id = "direct", sourceType = StorageType.SAF.name,
+            sourcePath = folder, matchPattern = "*", destPath = "/out", priority = 5)
+        val recursive = direct.copy(id = "recursive", includeSubfolders = true, matchPattern = "jpg", priority = 1)
+        val top = FileEntry(StorageType.SAF, "$folder/document/one", "top.txt", false)
+        val nested = top.copy(path = "$folder/document/two", name = "nested.txt")
+        val photo = top.copy(path = "$folder/document/three", name = "photo.jpg")
+        val backend = object : StorageBackend by FakeBackend() {
+            override suspend fun list(storage: StorageType, path: String, includeSubfolders: Boolean) =
+                if (includeSubfolders) listOf(top, nested, photo) else listOf(top, photo)
+        }
+        val sink = FakeSink(mutableListOf(recursive, direct))
+        RuleExecutor(backend, sink).runAll(dryRun = true)
+        assertEquals(listOf("direct", "recursive"), sink.audits.map { it.ruleId })
+        assertEquals(listOf("top.txt", "photo.jpg"), sink.audits.map { it.fileName })
+    }
+
+    @Test
+    fun dryRunPlansWithoutMovingFiles() = runTest {
+        val dl = "/storage/emulated/0/Download"
+        val file = FileEntry(StorageType.LOCAL, "$dl/doc.pdf", "doc.pdf", false, 2048L)
+        val rule = SortRuleEntity(
+            id = "r1",
+            name = "PDFs",
+            sourcePath = dl,
+            matchMode = MatchMode.EXTENSIONS.name,
+            matchPattern = "pdf",
+            destPath = "/storage/emulated/0/Documents",
+        )
+        val backend = FakeBackend(mutableMapOf(dl to mutableListOf(file)))
+        val sink = FakeSink(mutableListOf(rule))
+        val executor = RuleExecutor(backend, sink)
+
+        val summary = executor.runAll(dryRun = true)
+        assertEquals(1, summary.matchedCount)
+        assertEquals(0, summary.movedCount)
+        assertTrue(backend.transfers.isEmpty())
+        assertEquals(AuditStatus.DRY_RUN.name, sink.audits.single().status)
+    }
+
+    @Test
+    fun failureQueuesAndRetriesCleanlyWhenBackendRecovers() = runTest {
+        val dl = "/storage/emulated/0/Download"
+        val file = FileEntry(StorageType.LOCAL, "$dl/backup.zip", "backup.zip", false, 4096L)
+        val rule = SortRuleEntity(
+            id = "r_nas",
+            name = "Archives to NAS",
+            sourcePath = dl,
+            matchMode = MatchMode.EXTENSIONS.name,
+            matchPattern = "zip",
+            destType = StorageType.NAS_WEBDAV.name,
+            destPath = "/Backups",
+        )
+        val backend = FakeBackend(mutableMapOf(dl to mutableListOf(file)), shouldFailTransfer = true)
+        val sink = FakeSink(mutableListOf(rule))
+        val executor = RuleExecutor(backend, sink)
+
+        val firstRun = executor.runAll(dryRun = false)
+        assertEquals(1, firstRun.failedCount)
+        assertEquals(1, sink.failures.size)
+        assertEquals(AuditStatus.FAILED.name, sink.audits.last().status)
+        assertEquals(1, sink.pruneCalls)
+
+        // NAS recovers -> retry queue succeeds
+        backend.shouldFailTransfer = false
+        val (ok, left) = executor.retryPendingFailures()
+        assertEquals(1, ok)
+        assertEquals(0, left)
+        assertTrue(sink.failures.isEmpty())
+        assertEquals(AuditStatus.MOVED.name, sink.audits.last().status)
+        assertEquals(1, sink.runCounts["r_nas"])
+    }
+
+    @Test
+    fun handleLandedFileOnlyTriggersInstantRules() = runTest {
+        val dl = "/storage/emulated/0/Download"
+        val file = FileEntry(StorageType.LOCAL, "$dl/song.mp3", "song.mp3", false, 3000L)
+        val scheduledRule = SortRuleEntity(
+            id = "r_sched",
+            name = "Scheduled MP3",
+            sourcePath = dl,
+            matchMode = MatchMode.EXTENSIONS.name,
+            matchPattern = "mp3",
+            destPath = "/storage/emulated/0/Music",
+            triggerMode = TriggerMode.SCHEDULED.name,
+        )
+        val backend = FakeBackend()
+        val sink = FakeSink(mutableListOf(scheduledRule))
+        val executor = RuleExecutor(backend, sink)
+
+        assertNull(executor.handleLandedFile(file))
+
+        sink.rules[0] = scheduledRule.copy(triggerMode = TriggerMode.INSTANT.name)
+        val status = executor.handleLandedFile(file)
+        assertEquals(AuditStatus.MOVED, status)
+        assertEquals(1, backend.transfers.size)
+    }
+}

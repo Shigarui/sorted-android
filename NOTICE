@@ -1,0 +1,79 @@
+Sorted for Android
+Copyright 2026 Shigarui
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or dynamically links the following third-party software.
+See THIRD_PARTY_LICENSES.md and licenses/ in the source and APK assets.
+The in-app manual summarizes credits in chapter 10.
+
+1. Apache-2.0 Licensed Components
+   - AndroidX / Jetpack (Compose, Room, WorkManager, DocumentFile, Core,
+     Activity, Lifecycle) — Copyright Google / The Android Open Source Project
+   - Kotlin Standard Library & kotlinx.coroutines — Copyright JetBrains s.r.o.
+   - Kotlin Symbol Processing (KSP) — Copyright Google LLC
+   - OkHttp — Copyright Square, Inc.
+   - Apache Commons Net — Copyright The Apache Software Foundation
+   - Apache Commons Compress — Copyright The Apache Software Foundation
+   - Conscrypt Android — Copyright The Conscrypt Project / Google LLC
+   - libadb-android (com.github.MuntashirAkon:libadb-android) — Copyright
+     Muntashir Al-Islam (dual-licensed GPL-3.0-or-later OR Apache-2.0; used
+     by Sorted under the Apache License, Version 2.0)
+
+2. MIT Licensed Components
+   - Shizuku API & Provider (dev.rikka.shizuku) — Copyright RikkaApps / RikkaW
+
+3. Revised BSD-3-Clause Licensed Components
+   - JSch (com.github.mwiede:jsch) — Copyright Matthias Wiedemann; originally
+     Copyright 2002-2015 Atsuhiko Yamanaka, JCraft, Inc. (includes BSD-style
+     JZlib and ISC jBCrypt components)
+
+4. 0BSD Licensed Components
+   - XZ for Java (org.tukaani:xz) — Copyright Lasse Collin / Tukaani Project
+
+5. GNU LGPL v2.1 Component (Dynamically Linked JNI Library + unRAR Restriction)
+   - 7-Zip-JBinding-4Android (com.sorrowblue.sevenzipjbinding) — Copyright
+     SorrowBlue, Boris Brodski (7-Zip-JBinding), and Igor Pavlov (7-Zip / p7zip).
+     Linked dynamically at runtime as a native shared library
+     (lib7-Zip-JBinding.so) without modification. Upstream source code is
+     available at:
+       https://repo.maven.apache.org/maven2/com/sorrowblue/sevenzipjbinding/7-Zip-JBinding-4Android/16.02-2.03.1/
+       https://sourceforge.net/projects/sevenzipjbind/
+       https://www.7-zip.org/
+     RAR decompression components are subject to the unRAR license restriction
+     (may not be used to develop a RAR-compatible archiver). Sorted performs
+     RAR extraction only and never creates RAR archives.
+
+6. UnRAR Licensed Component
+   - junrar (com.github.junrar:junrar) — Copyright Edmund Wagner & junrar
+     contributors, derived from Alexander Roshal's UnRAR sources. Used solely
+     as a pure-Java RAR extraction fallback; never used to create RAR archives.
+
+7. Google Play Services
+   - Google Play Services Auth (com.google.android.gms:play-services-auth) —
+     Copyright Google LLC, subject to the Android SDK / Google APIs Terms.
+
+8. Test-Only Component (Not Shipped in APK)
+   - JUnit 4 (junit:junit) — Eclipse Public License 1.0.
+
+9. Format Specifications, Clean-Room Rewrites & Runtime Data Sources
+   - MAME CHD v5 format & libchdr (rtissera/libchdr, BSD-3-Clause; MAMEdev) —
+     Sorted's CHD v5 reader and writer and ECMA-130 Annex A CD-ROM
+     P/Q parity generator were written from scratch in Kotlin against the
+     public CHD v5 specification and libchdr reference behavior.
+   - RetroAchievements rcheevos (MIT) & RetroAchievements Web API — Sorted's
+     cartridge and disc hashing logic (RetroAchievements.kt, DiscHash.kt) was
+     written from scratch in Kotlin to match rc_hash rules.
+   - GameForge (tpt-solutions/gameforge / tschertel/gameforge, MIT) — Feature
+     and workflow inspiration for Sorted's Game Tools suite, rewritten from
+     scratch in Kotlin.
+   - libretro-database (CC-BY-SA-4.0), No-Intro, and Redump — Not bundled in
+     this repository or APK; ClrMamePro .dat files are downloaded on demand by
+     the user's device at runtime for game identification.
+
+Additional runtime components
+
+- SPAKE2 Android 2.2.1 by Muntashir Al-Islam, LGPL-3.0, provides wireless pairing through libadb. Source https://github.com/MuntashirAkon/spake2-java/tree/2.2.1
+- Bouncy Castle bcprov-jdk15to18 1.81 by The Legion of the Bouncy Castle Inc. and SLF4J API 1.7.36 by QOS.ch use the permissive terms in licenses/BouncyCastle.txt and licenses/SLF4J.txt.
+- Apache-2.0 dependencies include Square Okio 3.6.0, Guava ListenableFuture 1.0, JetBrains annotations 23.0.0, JSpecify 1.0.0, Apache Commons IO 2.21.0, Codec 1.17.1 and Lang 3.16.0.
+- The Android archive binding and SPAKE2 may be replaced by building from source with substitute dependencies in app/build.gradle.kts and signing your own APK. Modification for personal use and reverse engineering for debugging those modifications are permitted. See licenses/ for LGPL 2.1, LGPL 3.0, GPL 3.0 and component notices.

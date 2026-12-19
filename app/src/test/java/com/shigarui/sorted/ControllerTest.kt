@@ -1,0 +1,107 @@
+package com.shigarui.sorted
+
+import android.view.KeyEvent
+import com.shigarui.sorted.ui.Cmd
+import com.shigarui.sorted.ui.Controller
+import com.shigarui.sorted.ui.CursorMath
+import com.shigarui.sorted.ui.StickStepper
+import com.shigarui.sorted.ui.TriggerPress
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ControllerTest {
+    @Test fun buttonsMapAndSwap() {
+        assertEquals(Cmd.A, Controller.map(KeyEvent.KEYCODE_BUTTON_A))
+        assertEquals(Cmd.B, Controller.map(KeyEvent.KEYCODE_BUTTON_B))
+        assertEquals(Cmd.B, Controller.map(KeyEvent.KEYCODE_BUTTON_A, swapAB = true))
+        assertEquals(Cmd.A, Controller.map(KeyEvent.KEYCODE_BUTTON_B, swapAB = true))
+        assertEquals(Cmd.Y, Controller.map(KeyEvent.KEYCODE_BUTTON_X, swapXY = true))
+        assertEquals(Cmd.A, Controller.map(KeyEvent.KEYCODE_DPAD_CENTER, swapAB = true)) // not a printed button
+        assertEquals(Cmd.L, Controller.map(KeyEvent.KEYCODE_BUTTON_L1))
+        assertEquals(Cmd.SELECT, Controller.map(KeyEvent.KEYCODE_BUTTON_START))
+        assertEquals(Cmd.L2, Controller.map(KeyEvent.KEYCODE_BUTTON_L2))
+        assertEquals(Cmd.R2, Controller.map(KeyEvent.KEYCODE_BUTTON_R2))
+        assertEquals(Cmd.UP, Controller.map(KeyEvent.KEYCODE_DPAD_UP))
+        assertNull(Controller.map(KeyEvent.KEYCODE_VOLUME_UP))
+        assertNull(Controller.map(KeyEvent.KEYCODE_A)) // keyboard letters pass through
+    }
+
+    @Test fun rightStickStepsOncePerPushAndKnowsWhenHeld() {
+        val p = StickStepper()
+        assertNull(p.update(0.2f))
+        assertNull(p.update(0.5f)) // not far enough
+        assertEquals(Cmd.LETTER_DOWN, p.update(0.8f))
+        assertNull(p.update(0.9f)) // held: the repeat timer takes over, no second step here
+        assertEquals(Cmd.LETTER_DOWN, p.direction)
+        assertNull(p.update(0.1f)) // back to rest
+        assertNull(p.direction)
+        assertEquals(Cmd.LETTER_UP, p.update(-0.7f))
+        assertEquals(Cmd.LETTER_DOWN, p.update(0.7f)) // flicked straight to the other side
+    }
+
+    @Test fun triggersPressOnceAndReArm() {
+        val t = TriggerPress()
+        assertEquals(false, t.update(0.3f))
+        assertEquals(true, t.update(0.9f))
+        assertEquals(false, t.update(1.0f)) // still held
+        assertEquals(false, t.update(0.5f))
+        assertEquals(false, t.update(0.1f))
+        assertEquals(true, t.update(0.7f))
+    }
+
+    @Test fun cursorStopsAtEnds() {
+        assertEquals(0, CursorMath.move(0, 10, Cmd.UP))
+        assertEquals(9, CursorMath.move(9, 10, Cmd.DOWN))
+        assertEquals(4, CursorMath.move(3, 10, Cmd.DOWN))
+        assertEquals(0, CursorMath.move(5, 0, Cmd.DOWN)) // empty folder
+    }
+
+    @Test fun rightStickJumpsByLetter() {
+        val starts = listOf(0, 4, 9, 15) // A at 0, B at 4, C at 9, D at 15
+        assertEquals(4, CursorMath.letterJump(0, starts, Cmd.LETTER_DOWN))
+        assertEquals(9, CursorMath.letterJump(5, starts, Cmd.LETTER_DOWN))
+        assertEquals(17, CursorMath.letterJump(17, starts, Cmd.LETTER_DOWN)) // last letter: stays
+        assertEquals(4, CursorMath.letterJump(6, starts, Cmd.LETTER_UP)) // mid-letter: start of this letter
+        assertEquals(0, CursorMath.letterJump(4, starts, Cmd.LETTER_UP)) // at a start: previous letter
+        assertEquals(0, CursorMath.letterJump(0, starts, Cmd.LETTER_UP))
+        assertEquals(3, CursorMath.letterJump(3, emptyList(), Cmd.LETTER_DOWN))
+    }
+
+    @Test fun scrollOnlyWhenCursorLeavesTheScreen() {
+        assertNull(CursorMath.scrollTarget(3, 0, 5, 6))
+        assertEquals(2, CursorMath.scrollTarget(2, 3, 8, 6))
+        assertEquals(4, CursorMath.scrollTarget(9, 3, 8, 6)) // row 9 lands at the bottom
+        assertEquals(7, CursorMath.scrollTarget(7, -1, -1, 1)) // nothing laid out yet
+    }
+
+    // Review item 18: the cursor stays on the file, not the row number
+    @Test fun cursorFollowsTheFileWhenTheListReorders() {
+        val before = listOf("/r/A", "/r/B", "/r/C")
+        val after = listOf("/r/C", "/r/A", "/r/B") // Largest: C's size arrived
+        assertEquals(2, CursorMath.resolve(after, "/r/B", 1))
+        assertEquals(1, CursorMath.resolve(listOf("/r/A", "/r/C"), "/r/B", 1)) // B deleted: the file in its place
+        assertEquals(1, CursorMath.resolve(listOf("/r/A", "/r/C"), "/r/Gone", 5)) // clamped
+        assertEquals(1, CursorMath.resolve(before, "/r/B/", 0)) // trailing slash on folders
+        assertEquals(0, CursorMath.resolve(emptyList(), "/r/B", 3))
+        assertEquals(listOf("/a", "/b", "/a#2"), CursorMath.stableKeys(listOf("/a", "/b", "/a")))
+    }
+
+    // Review item 19: after focus loss or a disconnect, held inputs wait for a return to rest
+    @Test fun disarmedStickAndTriggerWaitForRest() {
+        val s = StickStepper()
+        assertEquals(Cmd.LETTER_DOWN, s.update(0.9f))
+        s.disarm()
+        assertNull(s.direction)
+        assertNull(s.update(0.9f)) // still held: nothing
+        assertNull(s.update(-0.9f))
+        assertNull(s.update(0.1f)) // back at rest
+        assertEquals(Cmd.LETTER_UP, s.update(-0.9f))
+
+        val t = TriggerPress()
+        t.disarm()
+        assertEquals(false, t.update(1f))
+        assertEquals(false, t.update(0.1f))
+        assertEquals(true, t.update(1f))
+    }
+}

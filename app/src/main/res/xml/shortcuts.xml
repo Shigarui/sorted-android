@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Sorted icon. Each one opens a sorted:// deep link (see DeepLinks.kt). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_search"
+        android:shortcutShortLabel="@string/sc_search"
+        android:shortcutLongLabel="@string/sc_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.shigarui.sorted"
+            android:targetClass="com.shigarui.sorted.LinkActivity"
+            android:data="sorted://search?q=" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="downloads"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_download"
+        android:shortcutShortLabel="@string/sc_downloads"
+        android:shortcutLongLabel="@string/sc_downloads_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.shigarui.sorted"
+            android:targetClass="com.shigarui.sorted.LinkActivity"
+            android:data="sorted://open?path=/storage/emulated/0/Download" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="run_rules"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_sort"
+        android:shortcutShortLabel="@string/sc_run"
+        android:shortcutLongLabel="@string/sc_run_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.shigarui.sorted"
+            android:targetClass="com.shigarui.sorted.LinkActivity"
+            android:data="sorted://run-rules" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="trash"
+        android:enabled="true"
+        android:icon="@drawable/ic_sc_trash"
+        android:shortcutShortLabel="@string/sc_trash"
+        android:shortcutLongLabel="@string/sc_trash_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.shigarui.sorted"
+            android:targetClass="com.shigarui.sorted.LinkActivity"
+            android:data="sorted://trash" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sorted · Handheld controls</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0; color:#eef1f3; background:linear-gradient(135deg,#3e1b07,#0f2940 80%) fixed;
+    font:16px/1.4 system-ui,sans-serif; min-height:100vh; display:grid; place-items:center}
+  main {width:min(96%,720px); padding:12px 0}
+  header,nav,.line,footer {display:flex; align-items:center; gap:8px}
+  header,.line {justify-content:space-between}
+  header {margin:0 0 10px; color:#ffd598; font-weight:650; flex-wrap:wrap}
+  small,p {color:#d1d9df; font-size:.9rem}
+  section {background:#131e29; border:1px solid #ffffff42; border-radius:16px; padding:12px}
+  button {background:#ffffff0e; color:inherit; border:1px solid #ffffff38; padding:7px 10px;
+    font:inherit; border-radius:9px; cursor:pointer}
+  button:hover {background:#ffffff20}
+  button:focus-visible {outline:3px solid #9fdcff}
+  button:disabled {opacity:.55; cursor:default}
+  nav button {flex:1}
+  nav button[aria-current=true] {background:#82401e; border-color:#ffc38f}
+  .line {margin:10px 2px 6px}
+  #count {color:#a5deff; white-space:nowrap}
+  #rows {height:clamp(132px,40vh,264px); overflow:hidden; position:relative}
+  #rows button {width:100%; min-height:44px; display:flex; align-items:center; text-align:left;
+    overflow-wrap:anywhere; border-color:transparent; border-radius:6px}
+  #rows .branch::after {content:"›"; margin-left:auto; padding-left:8px; color:#ffda9c}
+  #rows output {display:block; padding:10px; color:#8ce8cf; font-weight:650}
+  #rows .marked {color:#8ce8cf; background:#184541}
+  #rows .cursor {box-shadow:inset 0 0 0 3px #ffcc83; font-weight:650}
+  #edges {color:#ffda9c; display:flex; justify-content:center; gap:18px; font-size:.94rem}
+  #edges button {color:inherit; padding:3px 6px; border:0; background:none}
+  footer {flex-wrap:wrap; margin-top:6px}
+  b {color:#ffcf87}
+  p {margin:8px 0 0}
+  @media(max-height:480px){header {margin:0} main {padding:3px 0} section {padding:6px}
+    .line,footer {margin:4px 0} button {padding:4px 7px} #rows {height:132px} footer {gap:4px}}
+</style>
+<main>
+  <header>Sorted · Handheld preview <small id="pad">Keyboard or touch</small></header>
+  <section aria-label="Sample file manager">
+    <nav><button data-key="l"></button><button data-key="r"></button></nav>
+    <div class="line"><strong id="title"></strong><span id="count"></span></div>
+    <div id="rows"></div>
+    <div id="edges" role="group" aria-label="Page through this list"></div>
+    <footer aria-label="Controller buttons"></footer>
+  </section>
+  <p id="note" role="status">Try Y for a long menu. Press B, X, then Y for a short menu.</p>
+  <p>Sample files only. Use arrows, A/B/X/Y, L/R and S for Select. Page Up/Down skips a screen.
+    Press a button on a standard gamepad to connect. Try Select → Controller setup to test it.
+    Only Copy changes sample files.</p>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const rows = $("rows");
+const panes = [
+  {name:"Downloads", items:["Maps.pdf","Notes.md","Field guide.txt","Photo.jpg","Album.zip",
+    "Journal.md","Sketch.png","Sample.ogg","Draft.txt","Cover.png","Track.flac","Trip.pdf"]},
+  {name:"SD card", items:["Readme.md","Index.txt"]}
+].map(p => ({...p, index:0, marks:new Set()}));
+let active = 0, menu = null;
+const current = () => panes[active];
+const view = () => menu || current();
+const other = () => panes[1-active];
+const say = text => $("note").textContent = text;
+function turnPage(v, direction) {
+  const visible = Array.from(rows.children).filter(row => row.offsetTop >= rows.scrollTop &&
+    row.offsetTop + row.offsetHeight <= rows.scrollTop + rows.clientHeight);
+  // Keep one complete row in common, even when the cursor starts at the near edge.
+  if (visible.length > 1) {
+    v.scroll = direction > 0 ? visible.at(-1).offsetTop :
+      Math.max(0, visible[0].offsetTop + visible[0].offsetHeight - rows.clientHeight);
+  }
+  return direction * Math.max(1, visible.length - 1);
+}
+
+// Groups mirror the proposed controller routes. Leaf commands are labels only.
+const groups = {
+  "Places":["Phone storage","SD card","NAS","Connections","Bookmarks","Storage overview","Main tabs","Trash","Manual","Controller setup"],
+  "Main tabs":["Files","Rules","Activity","Settings"],
+  "Rules":["New rule","Edit rule","Priority up / down","Folder toggles","Dry Run","Run All","Delete rule"],
+  "Activity":["Filter by status","Retry one","Retry all","Details","Undo"],
+  "Settings":["Controller setup","Manual","Connections","Deep Access","Browsing","Search & Trash","Game tools",
+    "Backup & Transfer","Android/data backup","Theme","Diagnostics"],
+  "Android/data backup":["Choose folders","Save ZIP to","Auto-delete","Export or upload","Scheduled upload","Import ZIP","Browse cloud backups"],
+  "Auto-delete":["Days to keep","Keep at least (cloud)","Turn off auto-delete"],
+  "Folder tools":["Search","Sort & options","Jump by letter","Select all","Create & paste","Auto-sort","Game tools","Refresh","Split view"],
+  "Sort & options":["Sort this folder","Folders first","Show hidden files","Open here on start","Re-index folder sizes"],
+  "Create & paste":["New folder","New file","Bookmark current folder","Paste here","Clear clipboard"],
+  "Auto-sort":["New rule here","Folder on / off","Run here"],
+  "Quick access":["Controller guide","Controller setup","Main tabs","Search","Sort & options","Switch pane","Transfer"],
+  "Controller guide":["↑ ↓  Move one row · left stick","←  Places and tabs","→  Folder tools",
+    "L / R  Focus Downloads / SD card","A  Open or choose","B  Back or clear marks","X  Mark one file",
+    "Y  File or batch actions","Right stick ↑ ↓  Page","Select  Quick access"]
+};
+const swaps = {ab:false, xy:false};
+function group(name) {
+  if (name === "Controller setup") {
+    const labels = () => ["Test buttons", "Swap A/B · A on " + (swaps.ab ? "east" : "south"),
+      "Swap X/Y · X on " + (swaps.xy ? "north" : "west")];
+    show(name, labels(), label => {
+      if (label === "Test buttons") {
+        show("Button test", ["Finish test"], () => { menu = menu.parent; });
+        menu.testing = true;
+        say("Try a button or stick, then release it. Exit with Select or press B twice.");
+        return;
+      }
+      const pair = menu.index === 1 ? "ab" : "xy";
+      swaps[pair] = !swaps[pair];
+      menu.items = labels();
+      say("Gamepad layout changed for this preview. Keyboard and touch keep their labels.");
+    });
+  } else if (name === "Controller guide") {
+    show(name, groups[name], () => { menu = menu.parent; });
+  } else {
+    show(name, groups[name], label => {
+      if (isGroup(label)) group(label);
+      else if (label === "Files") menu = null;
+      else if (label === "Switch pane") { active = 1-active; menu = null; }
+      else if (label === "Select all") { current().marks = new Set(current().items); menu = null; }
+      else preview(label);
+    });
+  }
+}
+const isGroup = label => label === "Controller setup" || Object.hasOwn(groups,label);
+
+function render() {
+  const v = view(), selecting = !menu && v.marks.size > 0;
+  document.querySelectorAll("nav button").forEach((b,i) => {
+    const p = panes[i];
+    b.textContent = (i ? "R · " : "L · ") + p.name + (p.marks.size ? " ("+p.marks.size+")" : "");
+    b.setAttribute("aria-current", i === active);
+    b.disabled = !!menu;
+  });
+  $("title").textContent = v.name;
+  $("count").textContent = v.testing ? "" : (v.index+1)+" / "+v.items.length;
+  rows.replaceChildren(...v.items.map((name,i) => {
+    const b = document.createElement("button"), marked = v.marks?.has(name);
+    b.textContent = (marked ? "✓  " : "") + name;
+    b.classList.toggle("marked", !!marked);
+    b.classList.toggle("cursor", i === v.index);
+    b.classList.toggle("branch", !!menu && (isGroup(name) || name === "More actions" || name === "Test buttons"));
+    b.tabIndex = -1;
+    b.onclick = () => { v.index = i; input("a"); };
+    return b;
+  }));
+  if (v.testing) {
+    const result = document.createElement("output");
+    result.textContent = v.result || "Waiting for gamepad input…";
+    rows.replaceChildren(result);
+  }
+  rows.scrollTop = v.scroll || 0;
+  const row = rows.children[v.index];
+  if (row.offsetTop < rows.scrollTop) rows.scrollTop = row.offsetTop;
+  if (row.offsetTop + row.offsetHeight > rows.scrollTop + rows.clientHeight)
+    rows.scrollTop = row.offsetTop + row.offsetHeight - rows.clientHeight;
+  v.scroll = rows.scrollTop;
+  const above = rows.scrollTop > 0, below = rows.scrollHeight - rows.scrollTop > rows.clientHeight + .5;
+  $("edges").replaceChildren();
+  function edge(key, label) {
+    const b = document.createElement("button");
+    b.dataset.key = key;
+    b.textContent = label;
+    $("edges").append(b);
+  }
+  if (above) edge("pageup", "↑ More above");
+  if (below) edge("pagedown", "↓ More below");
+  const keys = menu?.testing ? {s:"Select · Finish test"} : menu ? {up:"↑",down:"↓",a:"Choose",b:"Back"} :
+    {up:"↑",down:"↓",left:"← Places",right:"→ Folder",a:selecting?"Mark/unmark":"Open",
+      b:selecting?"Clear":"Back",x:"Mark/unmark",y:selecting?"Batch":"Actions",s:"Select"};
+  document.querySelector("footer").replaceChildren(...Object.entries(keys).map(([key,label]) => {
+    const b = document.createElement("button");
+    b.dataset.key = key;
+    if (key.length === 1) {
+      const tag = document.createElement("b");
+      tag.textContent = key.toUpperCase()+" ";
+      b.append(tag);
+    }
+    b.append(label);
+    return b;
+  }));
+}
+
+function show(name, items, choose) { menu = {name,items,choose,index:0,parent:menu}; }
+function preview(label) { say(label+" · Preview only. No files or settings changed."); }
+function actions(p) {
+  const batch = p.marks.size > 0;
+  const targets = batch ? [...p.marks] : [p.items[p.index]];
+  show(batch ? targets.length+" selected" : targets[0], batch ?
+    ["Copy to other pane","More actions","Clear selection"] :
+    ["Copy to other pane","Create auto-sort rule","Cut","Copy to clipboard","Move to other pane",
+      "Open with…","Share","Rename","Compress","Properties","Delete"], label => {
+    if (label === "Copy to other pane") {
+      show("Copy "+targets.length+" to "+other().name+"? Rename duplicates", ["Cancel","Copy samples"], choice => {
+        if (choice === "Cancel") { menu = menu.parent; return; }
+        for (const name of targets) {
+          let copy = name, n = 1;
+          while (other().items.includes(copy)) copy = "("+(n++)+") "+name;
+          other().items.push(copy);
+        }
+        say("Copied "+targets.length+" sample(s) to "+other().name+".");
+        p.marks.clear();
+        menu = null;
+      });
+    } else if (label === "More actions") {
+      show(label, ["Select all","Cut","Move to other pane","Compress to ZIP","Delete"], choice => {
+        if (choice !== "Select all") return preview(choice);
+        p.marks = new Set(p.items);
+        menu = null;
+      });
+    } else if (label === "Clear selection") {
+      p.marks.clear();
+      menu = null;
+    } else preview(label);
+  });
+}
+
+function input(key) {
+  const v = view(), p = current(), name = p.items[p.index];
+  const delta = key === "pageup" ? turnPage(v,-1) : key === "pagedown" ? turnPage(v,1) : {up:-1,down:1}[key];
+  if (delta) v.index = Math.max(0, Math.min(v.items.length-1, v.index+delta));
+  else if (menu) {
+    if (menu.testing && ["a","b","s"].includes(key)) { menu = menu.parent; say("Button test finished."); }
+    else if (key === "b") menu = menu.parent;
+    else if (key === "a") menu.choose(menu.items[menu.index]);
+    else return;
+  } else if (key === "l" || key === "r") active = key === "l" ? 0 : 1;
+  else if (key === "x" || (key === "a" && p.marks.size)) {
+    if (p.marks.has(name)) p.marks.delete(name); else p.marks.add(name);
+  } else if (key === "b") {
+    if (p.marks.size) p.marks.clear(); else say("At the root. Press ← for places.");
+  } else if (key === "a") preview("Open "+name);
+  else if (key === "y") actions(p);
+  else if (key === "left") group("Places");
+  else if (key === "right") group("Folder tools");
+  else if (key === "s") group("Quick access");
+  else return;
+  render();
+}
+document.addEventListener("click", e => {
+  const key = e.target.closest("[data-key]")?.dataset.key;
+  if (key) input(key);
+});
+document.addEventListener("keydown", e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const key = e.key.toLowerCase().replace(/^arrow/,"");
+  if (!["up","down","left","right","pageup","pagedown","a","b","x","y","l","r","s"].includes(key)) return;
+  e.preventDefault();
+  if (!e.repeat || ["up","down","pageup","pagedown"].includes(key)) input(key);
+});
+window.addEventListener("resize",render);
+render();
+
+// Browser standard layout only. Wait for neutral on connection and after focus loss.
+let held = null, repeatAt = 0, controller = null;
+const buttons = ["south","east","west","north","l","r",null,null,"s",null,null,null,"up","down","left","right"];
+function mappedKey(raw) {
+  return {south:swaps.ab?"b":"a", east:swaps.ab?"a":"b",
+    west:swaps.xy?"y":"x", north:swaps.xy?"x":"y"}[raw] || raw;
+}
+function padKey(pad) {
+  const button = buttons.find((key,i) => key && pad.buttons[i]?.pressed);
+  if (button) return button;
+  const [x=0,y=0,,pageY=0] = pad.axes;
+  const vertical = Math.abs(y) >= Math.abs(x);
+  const direction = vertical ? (y < 0 ? "up" : "down") : (x < 0 ? "left" : "right");
+  const paging = pageY < 0 ? "pageup" : "pagedown";
+  const threshold = key => held === key || held === "waiting" ? .35 : .6;
+  if (Math.abs(pageY) >= threshold(paging)) return paging;
+  return Math.max(Math.abs(x),Math.abs(y)) >= threshold(direction) ? direction : null;
+}
+function handlePad(raw, now, source = "") {
+  if (!raw) { held = null; return; }
+  if (held === "waiting") return;
+  const key = mappedKey(raw);
+  if (menu?.testing && key !== "s" && !(key === "b" && menu.lastKey === "b")) {
+    const action = {a:"Open",b:"Back",x:"Mark",y:"Actions",l:"Pane 1",r:"Pane 2",
+      left:"Places",right:"Folder tools",up:"Previous row",down:"Next row",pageup:"Page up",pagedown:"Page down"};
+    menu.lastKey = key;
+    menu.result = source+raw+" → "+key.toUpperCase()+" · "+action[key];
+    rows.firstChild.textContent = menu.result;
+    held = "waiting";
+    return;
+  }
+  if (key !== held) {
+    // A held button or diagonal must not carry into a newly opened layer.
+    held = ["up","down","pageup","pagedown"].includes(key) ? key : "waiting";
+    repeatAt = now + 360;
+    input(key);
+  } else if (now >= repeatAt && ["up","down","pageup","pagedown"].includes(key)) {
+    repeatAt = now + 110;
+    input(key);
+  }
+}
+function poll(now) {
+  let pad, pads;
+  try { pads = Array.from(navigator.getGamepads()).filter(Boolean); }
+  catch { $("pad").textContent = "Gamepad access unavailable"; return; }
+  pad = pads.find(p => p.mapping === "standard");
+  if (controller !== pad?.index) {
+    controller = pad?.index;
+    held = "waiting";
+  }
+  const status = pad ? "Gamepad connected" : pads.length ? "Nonstandard pad · use keyboard or touch" : "Keyboard or touch";
+  if ($("pad").textContent !== status) $("pad").textContent = status;
+  if (pad && document.hasFocus()) {
+    const raw = padKey(pad);
+    const index = buttons.indexOf(raw);
+    const source = pad.buttons[index]?.pressed ? (index >= 12 ? "D-pad " : "Button "+index+" · ") :
+      raw?.startsWith("page") ? "Right stick " : "Left stick ";
+    handlePad(raw, now, source);
+  } else held = "waiting";
+  requestAnimationFrame(poll);
+}
+window.addEventListener("blur", () => { held = "waiting"; });
+
+function checkDemo() {
+  const passed = [];
+  function check(name, ok) {
+    if (!ok) throw Error(name);
+    passed.push(name);
+  }
+  rows.style.height = "132px";
+  render();
+  const cues = () => $("edges").textContent;
+  check("top", cues().includes("↓") && !cues().includes("↑"));
+  input("pagedown"); input("down");
+  check("middle", cues().includes("↑") && cues().includes("↓"));
+  for (let i=0; i<12; i++) input("down");
+  check("end", view().index === 11 && cues().includes("↑") && !cues().includes("↓"));
+  input("r");
+  check("fits", !cues());
+  input("l"); input("y"); input("r");
+  check("menu owns input", active === 0 && menu.index === 0 && cues().includes("↓"));
+  input("b");
+  check("return", view().index === 11);
+  handlePad("x",0); handlePad("x",500); handlePad(null,600);
+  input("y");
+  check("batch fits", menu.items.length === 3 && !cues());
+  handlePad("a",700); handlePad("a",1300);
+  check("safe review", menu.items[menu.index] === "Cancel" && other().items.length === 2);
+  input("b"); input("a"); input("down"); input("a");
+  check("copy", !menu && !current().marks.size && other().items[2] === "Trip.pdf");
+  check("stick", !padKey({buttons:[],axes:[.1,.1]}) && padKey({buttons:[],axes:[.1,.9]}) === "down");
+  check("page", padKey({buttons:[],axes:[0,0,0,-1]}) === "pageup");
+  handlePad(null,1400); handlePad("up",1500); handlePad("up",1800);
+  check("repeat delay", view().index === 10);
+  handlePad("up",1860);
+  check("repeat", view().index === 9);
+  input("s"); input("a"); input("b");
+  check("nested return", menu?.name === "Quick access" && menu.index === 0 && cues().includes("↓"));
+  input("b");
+  check("restore viewport", view().index === 9 && rows.scrollTop === 9*44);
+  const press = (...keys) => keys.forEach(input);
+  const pad = (index, axes = []) => padKey({buttons:{[index]:{pressed:true}},axes});
+  const tap = key => { handlePad(key,0); handlePad(null,1); };
+  handlePad(null,1900);
+  check("D-pad priority", pad(12,[0,1]) === "up");
+  check("dominant axis", pad(null,[-.9,.65]) === "left");
+  handlePad("right",2000); handlePad("down",2400);
+  check("neutral at menu", menu.name === "Folder tools" && menu.index === 0);
+  handlePad(null,2500);
+  $("edges").lastChild.click();
+  check("page cue reveals rows", menu.index === 2 && current().index === 9 && rows.scrollTop === 88);
+  $("edges").firstChild.click();
+  check("page back", menu.index === 0 && !rows.scrollTop);
+  press("b","x","y","down","a");
+  check("more actions", menu.name === "More actions" && cues().includes("↓"));
+  input("b");
+  check("exact fit", !cues() && menu.index === 1);
+  rows.style.height = "131px"; render();
+  check("one pixel clipped", cues().includes("↓"));
+  input("down");
+  check("last row revealed", cues().includes("↑") && !cues().includes("↓"));
+  rows.style.height = "132px"; render();
+  check("resize to fit", !cues());
+  press("b","b","s","down","a","a");
+  tap(pad(3));
+  check("tester isolated", menu.testing && menu.result.includes("Actions") && !current().marks.size);
+  tap(pad(8));
+  check("Select exits tester", menu.name === "Controller setup" && !cues());
+  input("a"); tap(pad(1)); tap(pad(1));
+  check("exit without Select", menu.name === "Controller setup");
+  press("down","a","down","a");
+  check("swap pairs", [0,1,2,3].map(i => mappedKey(pad(i))).join("") === "bayx");
+  tap(pad(0)); tap(pad(0)); tap(pad(3));
+  check("remapped mark", !menu && current().marks.has("Cover.png"));
+  tap(pad(0)); tap(pad(5)); tap(pad(4));
+  check("shoulders", active === 0 && current().index === 9 && !current().marks.size);
+  press("s","down","down","a","down","down","down","a");
+  while (menu.items[menu.index] !== "Android/data backup" && menu.index < menu.items.length-1) input("down");
+  press("a","down","down","a");
+  check("backup routes", menu.name === "Auto-delete" && !cues());
+  press("b","b");
+  check("deep return", menu.name === "Settings" && menu.items[menu.index] === "Android/data backup" && cues().includes("↑"));
+  say("PASS "+passed.length+" · "+passed.join(", "));
+}
+if (location.hash === "#check") {
+  try { checkDemo(); } catch (e) { say("FAIL "+e.message); }
+} else if (navigator.getGamepads) requestAnimationFrame(poll);
+</script>
+</html>

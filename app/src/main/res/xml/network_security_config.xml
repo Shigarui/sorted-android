@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NAS WebDAV is reached over LAN or inside Tailscale WireGuard; allow cleartext for local/Tailscale HTTP. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

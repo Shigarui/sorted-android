@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rust">#A54F20</color>
+    <color name="blue">#3270AD</color>
+    <color name="espresso">#3E1B07</color>
+    <color name="navy">#0F2940</color>
+    <color name="teal">#244E5A</color>
+    <color name="oxblood">#541F11</color>
+    <color name="graphite">#2C3033</color>
+    <color name="umber">#492F18</color>
+    <color name="bg">#121C25</color>
+    <color name="text">#EEF1F3</color>
+    <color name="silver">#C2C8CD</color>
+    <color name="icon_bg">#0F2940</color>
+</resources>

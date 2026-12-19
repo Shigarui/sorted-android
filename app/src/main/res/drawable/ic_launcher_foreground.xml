@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sorted folder + auto-routing arrow icon in Ember to Ocean palette -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Folder body -->
+    <path android:fillColor="#00000000" android:strokeColor="#A54F20" android:strokeWidth="5"
+        android:pathData="M26,35a5,5 0 0 1 5,-5h16l6,7h24a5,5 0 0 1 5,5v30a6,6 0 0 1 -6,6h-44a6,6 0 0 1 -6,-6z" />
+    <!-- Routing arrow -->
+    <path android:fillColor="#00000000" android:strokeColor="#5B93CF" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M38,56h28M57,47l9,9l-9,9" />
+    <!-- Sort dots -->
+    <path android:fillColor="#EEF1F3" android:pathData="M39,46a2.8,2.8 0 1 0 0.01,0zM47,46a2.8,2.8 0 1 0 0.01,0z" />
+</vector>

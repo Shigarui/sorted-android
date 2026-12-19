@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_search">Search</string>
+    <string name="sc_search_long">Search the whole phone</string>
+    <string name="sc_downloads">Downloads</string>
+    <string name="sc_downloads_long">Open Downloads</string>
+    <string name="sc_run">Sort now</string>
+    <string name="sc_run_long">Run all rules now</string>
+    <string name="sc_trash">Trash</string>
+    <string name="sc_trash_long">Open the trash</string>
+    <string name="tile_sort">Sort now</string>
+</resources>
