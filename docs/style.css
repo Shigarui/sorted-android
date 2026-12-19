@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+html{background:#0d1823;color:#f5f7fc;font:17px/1.62 system-ui,sans-serif}
+body{margin:0;background:radial-gradient(ellipse at 83% 20%,#153b55,transparent 42%),radial-gradient(ellipse at 0 25%,#35251e,transparent 35%)}
+header,footer,main{width:min(1180px,90%);margin:auto}
+header,footer,nav,.brand,figcaption{display:flex;align-items:center;gap:1.3rem;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:1.4rem 0;font-size:.91rem}
+header{border-bottom:1px solid #ffffff25}
+footer{border-top:1px solid #ffffff25;color:#bdcbd9;padding:2rem 0 3rem}
+a{color:#a6d6ff;text-underline-offset:4px}
+a:hover{color:#ffc198}
+a:focus-visible{outline:3px solid #ffad73;outline-offset:5px}
+.brand{font-size:1.4rem;gap:.55rem;color:white;text-decoration:none;font-weight:750;letter-spacing:-.04em}
+.brand img{border-radius:12px}
+nav a{text-decoration:none;color:#e1ebf6}
+.hero,.features{display:grid;gap:3rem;align-items:center;grid-template-columns:4fr 6fr;padding:clamp(3rem,7vw,6rem) 0}
+.hero p{font-size:1.16rem;margin:1rem 0 1.8rem}
+small{color:#ffb17d;font-size:.76rem;font-weight:750;letter-spacing:.12em}
+h1,h2{letter-spacing:-.04em;line-height:1.09;margin:.5em 0 .35em;text-wrap:balance}
+.hero h1{font-size:clamp(4rem,8vw,7rem);margin:.1em 0;letter-spacing:-.07em}
+h1 span{color:#f6924e}
+p{color:#d2dce5;margin:.8em 0}
+figure{margin:0}
+figure img{width:100%;height:auto;display:block;border-radius:16px;border:1px solid #ffffff35;box-shadow:0 20px 70px #0006}
+figcaption{justify-content:center;gap:.45em;font-size:.86rem;margin-top:1rem;color:#c9daea}
+b{font-size:.78rem;border:1px solid #92bde3;border-radius:50%;display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;color:#c2e3ff}
+.button{display:inline-block;padding:.78rem 1.2rem;background:#ffab70;color:#241407;border-radius:12px;text-decoration:none;font-weight:750;margin:0 .7rem .6rem 0}
+.button:hover{background:#ffd0a9;color:#241407}
+.features{grid-template-columns:repeat(3,1fr);align-items:start;border-block:1px solid #ffffff25;padding:2.4rem 0}
+.features h2{font-size:1.35rem}
+.drive,article{max-width:760px;padding:4rem 0;margin:auto}
+article h1{font-size:clamp(2.4rem,6vw,4rem)}
+article h2{font-size:1.55rem;margin-top:1.7em}
+code{overflow-wrap:anywhere;color:#ffbe91;font-size:.93em}
+@media(max-width:840px){.hero,.features{grid-template-columns:1fr;gap:1.7rem}
+nav{gap:1rem;font-size:.86rem}
+.hero,.drive,article{padding:2.4rem 0}
+header{gap:.9rem}
+.features{gap:.65rem}
+.hero p{font-size:1.05rem}
+figcaption{font-size:.8rem}
+}
