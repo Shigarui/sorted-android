@@ -24,6 +24,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<GithubLibrary.Project>?>(null) }
+    var note by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val selected = remember { mutableStateMapOf<String,Boolean>() }
     var search by remember { mutableStateOf("") }
@@ -52,7 +53,9 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                             error = ""
                             scope.launch {
                                 try {
-                                    projects = GithubLibrary.load(name)
+                                    val loaded = GithubLibrary.load(name)
+                                    note = loaded.note
+                                    projects = loaded.rows
                                     rememberUser(if (keep) name else "")
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: AppFeeds.CheckError) { error = e.reason }
@@ -66,6 +69,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                 }
             }
         } else {
+            if (note.isNotBlank()) Text(note,color = Pal.Gold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${selected.size} selected · $room slots · Stable",Modifier.weight(1f),color = Pal.Text)
                 Button(enabled = selected.isNotEmpty(), onClick = { preview(GithubLibrary.selection(selected.keys)) }) {

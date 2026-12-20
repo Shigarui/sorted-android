@@ -51,10 +51,10 @@ class GithubLibraryTest {
 
     @Test fun failedLookupIsNotCached() = runTest {
         val count = intArrayOf(0)
-        val client = fake(count) { _, n -> if (n == 2) Triple(403,"{}",emptyMap()) else Triple(200,"""[{"full_name":"a/one"}]""",emptyMap()) }
+        val client = fake(count) { _, n -> if (n == 1) Triple(403,"{}",emptyMap()) else Triple(200,"""[{"full_name":"a/one"}]""",emptyMap()) }
         assertTrue(runCatching { GithubLibrary.load("a",client) }.exceptionOrNull() is AppFeeds.CheckError)
-        assertEquals(1,GithubLibrary.load("a",client).size)
-        assertEquals(4,count[0])
+        assertEquals(1,GithubLibrary.load("a",client).rows.size)
+        assertEquals(3,count[0])
     }
 
     @Test fun cacheKeepsFourNewestUsers() = runTest {
@@ -71,10 +71,87 @@ class GithubLibraryTest {
     @Test fun gamingCategories() {
         assertEquals(setOf("Emulation"),GamingHints.labels("a/AzaharPlus-Shig","",""))
         assertEquals(setOf("Ports & recompilations"),GamingHints.labels("a/ff9-recomp-android","",""))
-        assertEquals(setOf("Handheld tools","Controllers","GPU drivers"),GamingHints.labels("a/OdinTools","gamepad","adreno"))
+        assertEquals(setOf("Handheld tools","Controllers","GPU drivers"),GamingHints.labels("a/OdinTools","gamepad","adreno-driver"))
         assertEquals(setOf("Frontends","ROMs & saves"),GamingHints.labels("a/app","Game launcher","rom-manager"))
         assertEquals(setOf("PC games on Android"),GamingHints.labels("a/Winlator","",""))
         assertTrue(GamingHints.labels("retroarch/android","Terminal emulator and Android ROM","").isEmpty())
+    }
+
+    @Test fun gamingGuardsAgainstLooseWords() {
+        for ((id, text) in listOf("a/turnip-recipes" to "Grow a turnip", "a/adreno-info" to "Adreno 740 specs",
+            "a/airport-app" to "Port of Seattle ferry times", "a/ports" to "port of call tracker", "a/app" to "A port of the Linux tool")) {
+            assertEquals("$id $text",emptySet<String>(),GamingHints.labels(id,text,""))
+        }
+        assertEquals(setOf("GPU drivers"),GamingHints.labels("a/turnip-driver","",""))
+        assertEquals(setOf("GPU drivers"),GamingHints.labels("a/x","Adreno GPU driver",""))
+        assertEquals(setOf("GPU drivers"),GamingHints.labels("a/adrenotools","",""))
+        assertEquals(setOf("Ports & recompilations"),GamingHints.labels("a/game","Port to Android of a classic",""))
+    }
+
+    private val page = """[{"full_name":"a/one"}]"""
+
+    @Test fun oversizedPageHasClearMessage() {
+        val client = fake(intArrayOf(0)) { _, _ -> Triple(200,"[" + " ".repeat(1048577) + "]",emptyMap()) }
+        val e = runCatching { runBlocking { GithubLibrary.load("a",client) } }.exceptionOrNull()
+        assertTrue(e is AppFeeds.CheckError)
+        assertEquals("GitHub sent a page that is too large for Sorted to read.",(e as AppFeeds.CheckError).reason)
+    }
+
+    @Test fun unreadablePageHasClearMessage() {
+        val client = fake(intArrayOf(0)) { _, _ -> Triple(200,"not json",emptyMap()) }
+        val e = runCatching { runBlocking { GithubLibrary.load("a",client) } }.exceptionOrNull()
+        assertEquals("GitHub sent a page Sorted could not read.",(e as AppFeeds.CheckError).reason)
+    }
+
+    @Test fun laterPageFailureReturnsPartialListUncached() = runTest {
+        val count = intArrayOf(0)
+        val client = fake(count) { _, n ->
+            when (n) {
+                1 -> Triple(200,page,mapOf("Link" to "<x>; rel=\"next\""))
+                2 -> Triple(403,"{}",emptyMap())
+                else -> Triple(200,page,emptyMap())
+            }
+        }
+        val partial = GithubLibrary.load("a",client)
+        assertEquals(listOf("a/one"),partial.rows.map { it.id })
+        assertTrue(partial.partial)
+        assertTrue(partial.note,partial.note.startsWith("Partial list: owned repositories stopped loading (GitHub access limited"))
+        assertTrue(partial.note.contains("Stars were skipped"))
+        assertEquals(2,count[0])
+        val full = GithubLibrary.load("a",client)
+        assertFalse(full.partial)
+        assertEquals("",full.note)
+        assertEquals(4,count[0]) // the partial list was not cached
+        GithubLibrary.load("a",client)
+        assertEquals(4,count[0])
+    }
+
+    @Test fun starredFailureKeepsOwnedRepositories() = runTest {
+        val client = fake(intArrayOf(0)) { req, _ ->
+            if (req.url.encodedPath.endsWith("/repos")) Triple(200,page,emptyMap()) else Triple(500,"{}",emptyMap())
+        }
+        val partial = GithubLibrary.load("a",client)
+        assertEquals(1,partial.rows.size)
+        assertTrue(partial.partial)
+        assertEquals("Partial list: stars stopped loading (GitHub returned HTTP 500). Browse again later for the rest.",partial.note)
+    }
+
+    @Test fun firstPageFailureStillThrows() {
+        val client = fake(intArrayOf(0)) { _, _ -> Triple(500,"{}",emptyMap()) }
+        assertTrue(runCatching { runBlocking { GithubLibrary.load("a",client) } }.exceptionOrNull() is AppFeeds.CheckError)
+    }
+
+    @Test fun pageLimitIsExplainedAndCached() = runTest {
+        val count = intArrayOf(0)
+        val client = fake(count) { req, _ ->
+            if (req.url.encodedPath.endsWith("/repos")) Triple(200,page,mapOf("Link" to "<x>; rel=\"next\"")) else Triple(200,"[]",emptyMap())
+        }
+        val loaded = GithubLibrary.load("a",client)
+        assertEquals("Only the first 1000 owned repositories were loaded.",loaded.note)
+        assertFalse(loaded.partial)
+        assertEquals(11,count[0])
+        assertSame(loaded,GithubLibrary.load("a",client))
+        assertEquals(11,count[0])
     }
 
     @Test fun ownedAndStarredMergeKeepsEveryFlag() = runTest {
@@ -83,7 +160,7 @@ class GithubLibraryTest {
             Triple(200,if (owned) """[{"full_name":"a/x","description":"game controller mapper"}]"""
                 else """[{"full_name":"a/x","fork":true,"archived":true,"description":"Android app","topics":["retroarch"]}]""",emptyMap())
         }
-        val row = GithubLibrary.load("a",client).single()
+        val row = GithubLibrary.load("a",client).rows.single()
         assertTrue(row.owned && row.starred && row.fork && row.archived && row.android)
         assertEquals(setOf("Controllers","Emulation"),row.gaming)
     }
@@ -116,7 +193,7 @@ class GithubLibraryTest {
             }
             response.body(raw.toResponseBody()).build()
         }.build()
-        val rows = GithubLibrary.load("a",client)
+        val rows = GithubLibrary.load("a",client).rows
         assertEquals(3,n)
         assertEquals(3,rows.size)
         assertTrue(rows.first().let { it.owned && it.starred && it.android && it.fork })
