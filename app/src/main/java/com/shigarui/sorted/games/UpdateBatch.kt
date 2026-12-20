@@ -52,6 +52,7 @@ internal object UpdateBatch {
         put("id", r.id)
         put("tag_name", r.tag)
         put("body", r.notes)
+        put("sortedPublished", r.publishedMs)
         put("assets", JSONArray().apply {
             r.files.forEach { asset ->
                 put(JSONObject().put("name", asset.name).put("size", asset.size)

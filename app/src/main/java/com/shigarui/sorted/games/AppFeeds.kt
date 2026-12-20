@@ -72,7 +72,7 @@ internal object AppFeeds {
 
     enum class Channel { Stable, Beta, Nightly }
     data class Asset(val name: String, val url: String, val size: Long, val digest: String, val assetId: Long = 0)
-    data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String) {
+    data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String, val publishedMs: Long = 0L) {
         val apks get() = files.map { it.name }
     }
 
@@ -93,7 +93,8 @@ internal object AppFeeds {
                 .filter { it.getString("name").endsWith(".apk", ignoreCase = true) }
                 .map { Asset(it.getString("name"), it.optString("browser_download_url"), it.optLong("size"),
                     if (it.isNull("digest")) "" else it.optString("digest"), it.optLong("id")) },
-            if (root.isNull("body")) "" else root.optString("body").take(1200))
+            if (root.isNull("body")) "" else root.optString("body").take(1200),
+            root.optLong("sortedPublished", WatchTools.published(root.optString("published_at"))))
     }
 
     private val http by lazy {

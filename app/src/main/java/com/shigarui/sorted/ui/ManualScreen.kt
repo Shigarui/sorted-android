@@ -381,6 +381,22 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "Emulator directory and saved variants",
+                    "Choose Emulators to track an app with one press. Open Details, select an APK and choose Remember variant. Preferences are specific to this device, source and channel. Sorted matches the filename across release tags, including in bulk review. If no unique match exists, select a build manually. Forget variant returns to CPU suggestions.",
+                ),
+                ManualEntry(
+                    "Sync app lists between devices",
+                    "Choose Sync list and a private folder on Google Drive, NAS WebDAV, SFTP or FTPS. Preview and merge both lists, choosing which device wins channel conflicts. Repeat on the other device in the same folder. Sync is manual and additive. Local removals do not delete shared records. The unencrypted sorted-apps.json contains only public sources and release channels. Finish or discard staged APKs first.",
+                ),
+                ManualEntry(
+                    "Automatic backups before app installation",
+                    "Under each app, choose Backup and add local save and configuration folders. Optionally include the installed package’s Android/data folder with Deep Access. Close the emulator. When you request installation, Sorted creates and verifies ZIPs in Download/Sorted Update Backups. Missing, empty or unreadable folders block installation. Extract folder ZIPs to a separate directory before restoring files manually. Restore data ZIPs through Android/data backup. Keep these unencrypted archives private and delete old copies manually.",
+                ),
+                ManualEntry(
+                    "Update health",
+                    "Choose Check all, then Health. Filter failed checks, newer numeric versions, releases over a year old where dates are available, and archived projects. Check project archive status contacts repository hosts separately. An old release does not establish abandonment. Tap a source to find it in your list. Android version codes and signature checks govern installation.",
+                ),
+                ManualEntry(
                     "Background checks and app notifications",
                     "In Game Tools → App Updates, open Background checks. Pick 6, 12 or 24 hours. Unmetered only restricts scheduled checks. Checks are off by default and fetch release information only. Android may run the first check immediately and delay later ones. Enable notifications in Android to receive one grouped alert for new APK releases. Tap the alert to review. Mark seen to suppress a release. Identical alerts are suppressed even for a nightly tag, but replacing its APK may trigger a new alert.",
                 ),

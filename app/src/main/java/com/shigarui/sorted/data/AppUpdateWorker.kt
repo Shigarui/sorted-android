@@ -55,7 +55,7 @@ internal object WatchChecks {
         p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
 
     fun forget(p: SharedPreferences, id: String) {
-        p.edit().remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
+        p.edit().remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
     }
 
     suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
@@ -65,7 +65,7 @@ internal object WatchChecks {
                 ensureActive()
                 if (id in p.getStringSet("repos", emptySet()).orEmpty() && channel(p, id) == channel) {
                     val json = UpdateBatch.encode(result)
-                    val edit = p.edit().remove("failure:$id")
+                    val edit = p.edit().remove("failure:$id").putLong("success:$id", System.currentTimeMillis())
                     if (json.length <= 32768) edit.putString("release:$id", json) else edit.remove("release:$id")
                     if (p.getLong(id, -1) == result.id && !p.contains("seen:$id"))
                         edit.putString("seen:$id", UpdateBatch.key(result))

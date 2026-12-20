@@ -16,6 +16,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.WatchTools
+import com.shigarui.sorted.data.BeforeUpdate
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
 import com.shigarui.sorted.games.UpdateBatch
@@ -48,6 +50,12 @@ internal fun AppUpdatesTool() {
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
+    var directory by remember { mutableStateOf(false) }
+    var health by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
+    var backups by remember { mutableStateOf<String?>(null) }
+    var profileRefresh by remember { mutableIntStateOf(0) }
+    fun variantKey(id: String) = "variant:${channel(id)}:$id"
     var adding by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<AppFeeds.Preview?>(null) }
@@ -75,7 +83,9 @@ internal fun AppUpdatesTool() {
             if (id in errors || release.files.isEmpty() || staged[id]?.ready != null ||
                 transfers.any { it.title == "App update · $id" }) return@mapNotNull null
             val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
-            val proposed = UpdateBatch.choose(release, abis, null)
+            val preference = prefs.getString(variantKey(id), null)
+            val matched = WatchTools.matched(release, preference)
+            val proposed = if (preference != null && matched == null) null else UpdateBatch.choose(release, abis, matched)
             val note = when {
                 UpdateBatch.notNewer(release.tag, current?.version) -> "Installed version appears equal or newer"
                 UpdateBatch.key(release) == prefs.getString("seen:$id", null) -> "Already marked seen"
@@ -154,8 +164,41 @@ internal fun AppUpdatesTool() {
         }
         return
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (directory) EmulatorDirectory(repos, { id ->
+        save(repos + id)
+        readyOnly = false
+        message = "Tracking $id"
+    }) { directory = false }
+    if (health) HealthPanel(repos, results, errors, { id ->
+        health = false
+        readyOnly = false
+        scope.launch {
+            withFrameNanos { }
+            listState.scrollToItem(2 + repos.indexOf(id))
+        }
+    }) { health = false }
+    backups?.let { id -> BackupOptions(id) { backups = null; profileRefresh++ } }
+    if (syncing) SyncPanel(repos.associateWith { channel(it) }, { merged ->
+        val edit = prefs.edit()
+        for ((id, next) in merged) {
+            if (id !in repos || channel(id) != next) {
+                WatchChecks.forget(prefs, id)
+                channels[id] = next
+                edit.putString("channel:$id", next.name)
+                results.remove(id)
+                errors.remove(id)
+                seen.remove(id)
+            }
+        }
+        edit.apply()
+        save(merged.keys)
+        syncing = false
+        readyOnly = false
+        message = "Synced ${merged.size} apps. Check all to refresh releases."
+    }) { syncing = false }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             FlowRow {
                 TextButton(enabled = !busy, modifier = Modifier.focusRequester(focus), onClick = {
@@ -170,6 +213,10 @@ internal fun AppUpdatesTool() {
                         val missing = repos.filter { it !in results }
                         if (missing.isEmpty()) reviewBatch() else check(missing, true)
                     }) { Text(if (repos.any { it !in results }) "Check & bulk update" else "Bulk update") }
+                    TextButton(enabled = !busy, onClick = { directory = true }) { Text("Emulators") }
+                    TextButton(enabled = !busy && repos.isNotEmpty(), onClick = { health = true }) { Text("Health") }
+                    TextButton(enabled = !busy && transfers.none { it.title.startsWith("App update · ") } && staged.values.none { it.ready != null },
+                        onClick = { syncing = true }) { Text("Sync list") }
                     val count = staged.count { it.key in repos && it.value.ready != null }
                     if (count > 0 || readyOnly) TextButton(onClick = { readyOnly = !readyOnly }) {
                         Text(if (readyOnly) "Show all" else "Review downloads ($count)")
@@ -223,6 +270,8 @@ internal fun AppUpdatesTool() {
         } else {
             item {
                 CheckSettings(refresh)
+                if (transfers.any { it.title.startsWith("App update · ") } || staged.values.any { it.ready != null })
+                    Text("Finish or discard staged APKs before syncing the list.", color = Pal.Silver)
                 Text("Check sources, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)
                 if (repos.isEmpty()) TextButton(onClick = { save(listOf("shigarui/sorted-android")) }) { Text("Track Sorted") }
             }
@@ -236,6 +285,10 @@ internal fun AppUpdatesTool() {
                 val ready = stagedResult?.ready
                 val current = remember(id, ready, refresh, release) {
                     AppUpdates.installed(ctx, ready?.identity?.pkg ?: AppUpdates.expected(ctx, id))
+                }
+                val backupOn = remember(id, profileRefresh) {
+                    val p = BeforeUpdate.prefs(ctx)
+                    p.getBoolean("data:$id", false) || p.getStringSet("paths:$id", emptySet()).orEmpty().isNotEmpty()
                 }
                 val previous = seen[id] ?: prefs.getString("seen:$id", null)
                 HorizontalDivider()
@@ -266,6 +319,9 @@ internal fun AppUpdatesTool() {
                         expanded = false
                     }) { Text("Channel · " + channel(id).name) }
                     TextButton(enabled = !locked, onClick = { check(listOf(id)) }) { Text("Check") }
+                    TextButton(enabled = !locked, onClick = { backups = id }) {
+                        Text(if (backupOn) "Backup · On" else "Backup · Off")
+                    }
                     if (release != null) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide" else "Details") }
                     TextButton(enabled = !locked, onClick = { removing = !removing }) { Text(if (removing) "Keep" else "Remove") }
                     if (removing) TextButton(enabled = !locked, onClick = {
@@ -280,20 +336,38 @@ internal fun AppUpdatesTool() {
                     }) { Text("Stop tracking", color = Pal.Coral) }
                 }
                 if (ready != null && pending == null) {
-                    InstallReview(id, ready, current)
+                    InstallReview(id, ready, current, backupOn)
                 }
                 if (expanded && release != null) {
-                    val best = UpdatePolicy.preferred(release.apks, android.os.Build.SUPPORTED_ABIS.toList())
+                    val key = variantKey(id)
+                    var saved by remember(key) { mutableStateOf(prefs.getString(key, null)) }
+                    val best = if (saved != null) WatchTools.matched(release, saved)
+                        else UpdatePolicy.preferred(release.apks, android.os.Build.SUPPORTED_ABIS.toList())
                     if (release.files.isEmpty()) Text("No standalone APK listed", color = Pal.Text)
                     else if (errors[id] == null) {
-                        var chosen by remember(release, id) { mutableStateOf(best) }
-                        Text(if (best == null) "Choose an APK variant" else "Suggested for this device · $best", color = Pal.Text)
+                        var chosen by remember(release, key, saved) { mutableStateOf(best) }
+                        Text(when {
+                            saved != null && best == null -> "Saved variant unavailable. Choose a different APK."
+                            saved != null -> "Remembered · $best"
+                            best == null -> "Choose an APK variant"
+                            else -> "Suggested for this device · $best"
+                        }, color = Pal.Text)
                         release.files.forEach { asset ->
                             TextButton(enabled = !locked, onClick = { chosen = asset.name }) {
                                 Text((if (chosen == asset.name) "✓ " else "") + asset.name + " · " + FilePaths.humanSize(asset.size))
                             }
                         }
                         val asset = release.files.singleOrNull { it.name == chosen }
+                        FlowRow {
+                            if (asset != null) TextButton(enabled = !locked, onClick = {
+                                saved = WatchTools.pattern(asset.name, release.tag)
+                                prefs.edit().putString(key, saved).apply()
+                            }) { Text("Remember variant") }
+                            if (saved != null) TextButton(enabled = !locked, onClick = {
+                                prefs.edit().remove(key).apply()
+                                saved = null
+                            }) { Text("Forget variant") }
+                        }
                         if (asset != null) Button(enabled = !locked, onClick = {
                             AppUpdates.clear(id)
                             TransferManager.enqueue(ctx, UpdateJob(id, asset))
@@ -321,12 +395,13 @@ internal fun AppUpdatesTool() {
 }
 
 @Composable
-private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePolicy.Identity?) {
+private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePolicy.Identity?, backupOn: Boolean) {
     val ctx = LocalContext.current
     val candidate = ready.identity
     val reason = AppUpdates.reason(ctx, id, candidate, current)
     val scope = rememberCoroutineScope()
     var checking by remember(ready) { mutableStateOf(false) }
+    var preparation by remember(ready) { mutableStateOf<Job?>(null) }
     var notice by remember(ready, current) { mutableStateOf("") }
     Text("Verified APK · ${ready.asset.name}", color = Pal.Mint)
     Text("${candidate.pkg} · ${candidate.version} (${candidate.code})", color = Pal.Text)
@@ -337,12 +412,23 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
             else "Matches the installed signer. Android will ask for confirmation.", color = Pal.Text)
         Button(enabled = !checking, onClick = {
             checking = true
-            scope.launch {
+            preparation = scope.launch {
                 try {
                     if (!ApkInstaller.canRequestInstalls(ctx)) {
                         notice = "Allow installs for Sorted, then return here and try again."
                         ApkInstaller.openInstallPermissionSettings(ctx)
                     } else {
+                        if (backupOn) {
+                            notice = "Backing up and checking ZIPs… Keep this screen open."
+                            try {
+                                withContext(Dispatchers.IO) { BeforeUpdate.run(ctx, id, candidate.pkg) }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) {
+                                notice = "Installation stopped. Check backup folder access, available space and contents."
+                                return@launch
+                            }
+                        }
+                        notice = "Checking the package before installation…"
                         withContext(Dispatchers.IO) { AppUpdates.confirm(ctx, id, ready, current) }
                         ApkInstaller.installSingleApk(ctx, ready.file)
                         notice = "Installation requested. Return here to check the installed version."
@@ -353,9 +439,20 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
                     notice = "Could not start installation. Recheck the release and download again."
                 } finally { checking = false }
             }
-        }) { Text(if (checking) "Rechecking…" else if (current == null) "Trust signer and install" else "Install update") }
+        }) { Text(if (checking) "Preparing…" else if (backupOn && current != null) "Back up and install" else if (current == null) "Trust signer and install" else "Install update") }
     }
-    if (notice.isNotEmpty()) Text(notice, color = Pal.Text)
+    if (checking) {
+        AlertDialog(onDismissRequest = {}, title = { Text("Preparing ${candidate.pkg}") },
+            text = { Column {
+                Text(notice)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } }, confirmButton = {
+                TextButton(onClick = {
+                    preparation?.cancel()
+                    notice = "Installation cancelled."
+                }) { Text("Cancel") }
+            })
+    } else if (notice.isNotEmpty()) Text(notice, color = Pal.Text)
     TextButton(enabled = !checking, onClick = {
         AppUpdates.clear(id)
     }) { Text("Discard download") }

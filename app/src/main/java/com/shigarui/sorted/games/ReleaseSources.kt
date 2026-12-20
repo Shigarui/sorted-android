@@ -147,9 +147,19 @@ internal object ReleaseSources {
                     ?: return@mapNotNull null
                 Asset(name, url, 0, "", item.optLong("id"))
             }
-            return Release(0, tag.take(100), files, r.optString("description").take(1200))
+            return Release(0, tag.take(100), files, r.optString("description").take(1200), WatchTools.published(r.optString("released_at")))
         }
         throw CheckError("No matching GitLab release")
+    }
+
+    fun archived(id: String): Boolean {
+        require(AppFeeds.repo(id) == id && id !in presets)
+        val endpoint = when {
+            id.startsWith(LAB) -> LAB + "api/v4/projects/" + id.removePrefix(LAB).replace("/", "%2F")
+            id.startsWith(BERG) -> BERG + "api/v1/repos/" + id.removePrefix(BERG)
+            else -> "https://api.github.com/repos/$id"
+        }
+        return org.json.JSONObject(read(endpoint)).getBoolean("archived")
     }
 
     fun latest(id: String, channel: Channel): Release {
