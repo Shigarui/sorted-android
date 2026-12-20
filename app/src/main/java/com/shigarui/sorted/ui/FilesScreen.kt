@@ -37,6 +37,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
@@ -115,6 +117,7 @@ import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.rules.RuleFactory
 import com.shigarui.sorted.rules.RuleMatcher
 import com.shigarui.sorted.storage.ApkInstaller
+import com.shigarui.sorted.storage.InstallJob
 import com.shigarui.sorted.storage.ArchiveFs
 import com.shigarui.sorted.storage.BrowserSort
 import com.shigarui.sorted.storage.BuiltInAdbManager
@@ -137,11 +140,11 @@ import com.shigarui.sorted.storage.ShizukuBridge
 import com.shigarui.sorted.storage.ShizukuStatus
 import com.shigarui.sorted.storage.TransferJobRequest
 import com.shigarui.sorted.storage.TransferManager
-import com.shigarui.sorted.storage.TransferProgress
 import com.shigarui.sorted.storage.ZipJobRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -312,19 +315,24 @@ fun FilesScreen(
     var showNewFileFor by remember { mutableStateOf<PaneState?>(null) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var installTransfer by remember { mutableStateOf<Pair<String, TransferProgress>?>(null) }
 
-    val queueTransfer by TransferManager.active.collectAsState()
+    val queueRows by TransferManager.queue.rows.collectAsState()
+    val queueTransfer = queueRows.firstOrNull()
+    var showQueue by remember { mutableStateOf(false) }
+    LaunchedEffect(queueRows.isEmpty()) { if (queueRows.isEmpty()) showQueue = false }
     val clipboard by FileClipboard.state.collectAsState()
     val folderSizes by App.folderIndex.sizes.collectAsState()
     val folderBytesMap = remember(folderSizes) { folderSizes.mapValues { it.value.bytes } }
 
     // Refresh panes & toast whenever an App-scoped background transfer batch finishes
     LaunchedEffect(Unit) {
-        TransferManager.events.collect { ev ->
-            toast(ctx, ev.message)
-            leftPane.refresh()
-            rightPane.refresh()
+        TransferManager.events.collectLatest { ev ->
+            if (ev.message.isNotEmpty()) toast(ctx, ev.message)
+            if (ev.affectedPaths.isNotEmpty()) {
+                if (ev.message.isEmpty()) kotlinx.coroutines.delay(200)
+                leftPane.refresh()
+                rightPane.refresh()
+            }
         }
     }
 
@@ -400,32 +408,7 @@ fun FilesScreen(
         }
     }
 
-    fun installPackage(entry: FileEntry) {
-        scope.launch {
-            installTransfer = "Installing ${entry.name}" to TransferProgress(
-                doneItems = 0,
-                totalItems = 0,
-                currentName = entry.name,
-                phase = when (entry.storage) {
-                    StorageType.NAS_WEBDAV -> "Downloading from NAS…"
-                    StorageType.REMOTE -> "Downloading from ${storageLabel(entry.storage, entry.path)}…"
-                    else -> "Preparing installer…"
-                },
-            )
-            try {
-                val notice = ApkInstaller.installEntry(ctx, entry) { prog ->
-                    installTransfer = "Installing ${entry.name}" to prog
-                }
-                if (notice != null) toast(ctx, notice)
-            } catch (e: Exception) {
-                val msg = e.message ?: e.javaClass.simpleName
-                AppLog.e("Install", "Failed to install ${entry.name}: $msg", e)
-                toast(ctx, "Install failed: $msg")
-            } finally {
-                installTransfer = null
-            }
-        }
-    }
+    fun installPackage(entry: FileEntry) = TransferManager.enqueue(ctx, InstallJob(entry))
 
     fun pasteClipboardInto(targetPane: PaneState) {
         val clip = FileClipboard.state.value ?: return
@@ -570,6 +553,7 @@ fun FilesScreen(
     }
     if (showQuickAccess) {
         QuickAccessDialog(
+            onQueue = if (queueRows.isEmpty()) null else ({ showQuickAccess = false; showQueue = true }),
             onGameTools = openGameTools,
             otherPaneNumber = if (activePaneId == 0) 2 else 1,
             onGuide = { showQuickAccess = false; showControllerGuide = true },
@@ -743,22 +727,17 @@ fun FilesScreen(
             }
 
             // Live byte-accurate transfer progress banner (survives rotations & tab switches)
-            val bannerTransfer: Triple<String, TransferProgress, Boolean>? = when {
-                queueTransfer != null -> {
-                    val q = queueTransfer!!
-                    val suffix = if (q.queuedBatches > 0) " (+${q.queuedBatches} queued)" else ""
-                    Triple(q.title + suffix, q.progress, true)
-                }
-                installTransfer != null -> Triple(installTransfer!!.first, installTransfer!!.second, false)
-                else -> null
-            }
-            bannerTransfer?.let { (title, prog, cancellable) ->
+            queueTransfer?.let { q ->
+                val title = "Queue (${queueRows.size}) · ${q.phase.label} · ${q.title}"
+                val prog = q.progress
+                val running = q.phase == com.shigarui.sorted.storage.QueuePhase.RUNNING
                 val animatedFraction by animateFloatAsState(
                     targetValue = prog.fraction,
                     label = "transfer_progress",
                 )
                 GlassCard(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    onClick = { showQueue = !showQueue },
                     padding = PaddingValues(10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -771,23 +750,17 @@ fun FilesScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            if (prog.isIndeterminate) prog.phase.ifBlank { "Working…" } else "${prog.percent}%",
+                            if (prog.isIndeterminate) prog.phase.ifBlank { prog.currentName } else "${prog.percent}%",
                             style = MaterialTheme.typography.titleSmall,
                             color = Pal.BlueLight,
                         )
-                        if (cancellable) {
-                            IconButton(
-                                onClick = { TransferManager.cancelActive() },
-                                modifier = Modifier.size(26.dp),
-                            ) {
-                                Icon(Icons.Filled.Close, "Cancel transfer", tint = Pal.Coral, modifier = Modifier.size(16.dp))
-                            }
-                        }
+                        Icon(if (showQueue) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            "Transfer queue", tint = Pal.BlueLight)
                     }
                     Spacer(Modifier.height(6.dp))
                     GradientProgress(
                         fraction = animatedFraction,
-                        indeterminate = prog.isIndeterminate,
+                        indeterminate = running && prog.isIndeterminate,
                     )
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -806,13 +779,17 @@ fun FilesScreen(
                                 add("${prog.doneItems}/${prog.totalItems} files")
                             }
                             val spd = FilePaths.humanSpeed(prog.bytesPerSec)
-                            if (spd.isNotEmpty()) add(spd)
+                            if (running && spd.isNotEmpty()) add(spd)
                         }.joinToString(" · ")
                         if (stats.isNotEmpty()) {
                             Text(stats, style = MaterialTheme.typography.labelSmall, color = Pal.Silver, maxLines = 1)
                         }
                     }
                 }
+            }
+
+            if (showQueue && queueRows.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth()) { TransferDropdown(queueRows) { showQueue = false } }
             }
 
             // Persistent Cut / Copy Clipboard Banner (navigate up or anywhere, then tap Paste Here)
@@ -1602,19 +1579,7 @@ private fun FilePaneView(
             // A controller press never installs straight away: show the actions first.
             onLongPress(entry)
         } else if (ApkInstaller.isInstallable(entry.name)) {
-            if (entry.storage == StorageType.NAS_WEBDAV || entry.storage == StorageType.REMOTE) {
-                toast(ctx, "Downloading ${entry.name}…")
-            }
-            scope.launch {
-                try {
-                    val notice = ApkInstaller.installEntry(ctx, entry)
-                    if (notice != null) toast(ctx, notice)
-                } catch (e: Exception) {
-                    val msg = e.message ?: e.javaClass.simpleName
-                    AppLog.e("Install", "Failed to install ${entry.name}: $msg", e)
-                    toast(ctx, "Install failed: $msg")
-                }
-            }
+            TransferManager.enqueue(ctx, InstallJob(entry))
         } else if (entry.storage == StorageType.LOCAL) {
             scope.launch {
                 runCatching {

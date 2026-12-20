@@ -14,6 +14,7 @@ import com.shigarui.sorted.App
 import com.shigarui.sorted.AppLog
 import com.shigarui.sorted.data.StorageType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
@@ -70,7 +71,7 @@ object ApkInstaller {
         AppLog.i("Install", "Installing ${entry.name} from ${entry.storage} (${localFile.length()} B)")
 
         return if (isSplitBundle(entry.name)) {
-            installSplitBundle(ctx, localFile)
+            installSplitBundle(ctx, localFile, onProgress)
             null
         } else {
             withContext(Dispatchers.Main) {
@@ -192,7 +193,7 @@ object ApkInstaller {
     }
 
     /** Installs all `.apk` splits contained inside a `.apks` or `.xapk` zip archive via [PackageInstaller]. */
-    private suspend fun installSplitBundle(ctx: Context, bundleFile: File) = withContext(Dispatchers.IO) {
+    private suspend fun installSplitBundle(ctx: Context, bundleFile: File, onProgress: ((TransferProgress) -> Unit)?) = withContext(Dispatchers.IO) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         val sessionId = pi.createSession(params)
@@ -205,7 +206,17 @@ object ApkInstaller {
                         if (!ze.isDirectory && ze.name.lowercase(Locale.US).endsWith(".apk")) {
                             val splitName = FilePaths.safeName(FilePaths.name(ze.name))
                             session.openWrite(splitName, 0, ze.size.takeIf { it > 0 } ?: -1L).use { out ->
-                                zis.copyTo(out, 128 * 1024)
+                                val meter = ProgressMeter(onProgress, coroutineContext[kotlinx.coroutines.Job])
+                                val buffer = ByteArray(128 * 1024)
+                                var written = 0L
+                                while (true) {
+                                    ensureActive()
+                                    val n = zis.read(buffer)
+                                    if (n < 0) break
+                                    out.write(buffer, 0, n)
+                                    written += n
+                                    meter.emit(0, 0, written, ze.size.coerceAtLeast(0), splitName, "Preparing splits")
+                                }
                                 session.fsync(out)
                             }
                             apkCount++
@@ -222,6 +233,7 @@ object ApkInstaller {
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(ctx, sessionId, callbackIntent, flags)
+                ensureActive()
                 session.commit(pending.intentSender)
                 AppLog.i("Install", "Committed split-APK session #$sessionId ($apkCount split(s)) for ${bundleFile.name}")
             }

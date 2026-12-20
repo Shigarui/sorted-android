@@ -82,6 +82,7 @@ internal fun FocusOnOpen(fr: FocusRequester) {
 /** Select: quick access to the guide, search, sort, the other pane, Places, the other tabs and Trash. */
 @Composable
 fun QuickAccessDialog(
+    onQueue: (() -> Unit)?,
     onGameTools: () -> Unit,
     otherPaneNumber: Int,
     onGuide: () -> Unit, onSearch: () -> Unit, onSort: () -> Unit, onSwitchPane: () -> Unit, onPlaces: () -> Unit,
@@ -95,6 +96,7 @@ fun QuickAccessDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 MenuRow("Controller guide", focus = first, onClick = onGuide)
+                if (onQueue != null) MenuRow("Transfer queue", onClick = onQueue)
                 MenuRow("Search this folder", onClick = onSearch)
                 MenuRow("Game Tools", onClick = onGameTools)
                 MenuRow("Sort & folder tools", onClick = onSort)

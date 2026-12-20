@@ -42,7 +42,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CoroutineExceptionHandler
 
 data class ClipboardState(
     val items: List<FileEntry>,
@@ -78,6 +78,8 @@ object FileClipboard {
 
 sealed interface TransferJob
 
+data class InstallJob(val entry: FileEntry) : TransferJob
+
 data class DiscJob(val source: java.io.File, val action: DiscAction, val preset: DiscPreset) : TransferJob
 
 data class TransferJobRequest(
@@ -99,12 +101,6 @@ data class ZipJobRequest(
     val destZipPath: String,
 ) : TransferJob
 
-data class ActiveTransferState(
-    val title: String,
-    val progress: TransferProgress,
-    val queuedBatches: Int = 0,
-)
-
 data class TransferDoneEvent(
     val message: String,
     val affectedPaths: List<Pair<StorageType, String>>,
@@ -115,11 +111,10 @@ data class TransferDoneEvent(
  * Survives screen rotation, fold/unfold, tab switches, and screen lock (via [TransferService]).
  */
 object TransferManager {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = ConcurrentLinkedQueue<TransferJob>()
-
-    private val _active = MutableStateFlow<ActiveTransferState?>(null)
-    val active: StateFlow<ActiveTransferState?> = _active
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+        AppLog.e("Transfer", "Queue item failed", e)
+    })
+    internal val queue = TransferQueue(scope)
 
     private val _events = MutableSharedFlow<TransferDoneEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<TransferDoneEvent> = _events
@@ -127,9 +122,7 @@ object TransferManager {
     private val _keepAliveActive = MutableStateFlow(false)
     val keepAliveActive: StateFlow<Boolean> = _keepAliveActive
 
-    @Volatile private var currentJob: Job? = null
-
-    fun hasWork(): Boolean = queue.isNotEmpty() || _active.value != null
+    fun hasWork(): Boolean = queue.rows.value.isNotEmpty()
 
     fun syncKeepAlive(ctx: Context) {
         val want = App.prefs.keepNasAliveInBackground && App.prefs.nasConfigured
@@ -151,11 +144,57 @@ object TransferManager {
 
     fun enqueue(ctx: Context, request: TransferJob) {
         if (request is TransferJobRequest && request.files.isEmpty()) return
-        queue.add(request)
-        _active.value?.let { cur -> _active.value = cur.copy(queuedBatches = queue.size) }
-        val started = startServiceSafely(ctx, null)
-        if (!started) {
-            scope.launch { drain() }
+        // Each selected source is independently controllable. Archives remain atomic jobs.
+        val jobs = if (request is TransferJobRequest) request.files.map { request.copy(files = listOf(it)) }
+            else listOf(request)
+        queue.enqueue(jobs.map { workFor(it, ctx.applicationContext) })
+        startServiceSafely(ctx, null)
+    }
+
+    private fun workFor(req: TransferJob, context: Context): QueueWork {
+        fun path(value: String, type: StorageType = StorageType.LOCAL) =
+            "${type.name}:${value.trimEnd('/').lowercase()}"
+        return when (req) {
+            is TransferJobRequest -> {
+                val source = req.files.single()
+                val dest = FilePaths.join(req.destPath, source.name)
+                QueueWork("${req.action.label} · ${source.name} → ${req.destStorage.label} ${req.destPath}",
+                    setOf(path(source.path, source.storage), path(dest, req.destStorage)),
+                    TransferProgress(0, if (source.isDir) 0 else 1,
+                        totalBytes = if (source.isDir) 0 else source.size.coerceAtLeast(0), currentName = source.name)
+                ) { executeBatch(req, it) }
+            }
+            is InstallJob -> QueueWork("Prepare install · ${req.entry.name}",
+                setOf(path(req.entry.path, req.entry.storage), "install:${req.entry.name.lowercase()}")) { ticket ->
+                val notice = try {
+                    ApkInstaller.installEntry(context, req.entry, ticket::report)
+                } catch (_: CancellationException) {
+                    "Install preparation cancelled"
+                } catch (e: Exception) {
+                    AppLog.e("Install", "Installer preparation failed", e)
+                    "Install failed: ${e.message ?: e.javaClass.simpleName}"
+                }
+                if (notice != null) _events.tryEmit(TransferDoneEvent(notice, emptyList()))
+            }
+            is ExtractJobRequest -> QueueWork("Extract · ${FilePaths.name(req.archivePath)}",
+                setOf(path(req.archivePath), path(req.destDir))) { executeExtract(req, it) }
+            is ZipJobRequest -> QueueWork("Zip · ${FilePaths.name(req.destZipPath)}",
+                (req.sourcePaths + req.destZipPath).map { path(it) }.toSet()) { executeZip(req, it) }
+            is DiscJob -> {
+                val create = req.action == DiscAction.DVD || req.action == DiscAction.CD
+                val suffix = if (create) req.preset.suffix else if (req.action == DiscAction.EXTRACT) ".iso" else ""
+                val base = java.io.File(req.source.parentFile, req.source.nameWithoutExtension).path
+                QueueWork("${req.action.label} · ${req.source.name}" + if (create) " · ${req.preset.label}" else "",
+                    setOf(path(req.source.path), path(base + suffix), path("$base (tracks)"))) { ticket ->
+                    runArchiveJob(ticket, req.action.label, req.source.name, "Checking disc…",
+                        listOf(StorageType.LOCAL to FilePaths.parent(req.source.path))) { cb ->
+                        DiscTools.execute(req.source, req.action, { phase, done, total ->
+                            cb.onFiles(0, 1, phase)
+                            cb.onBytes(done, total)
+                        }, cb.isCancelled, req.preset)
+                    }
+                }
+            }
         }
     }
 
@@ -171,41 +210,10 @@ object TransferManager {
         }.getOrDefault(false)
     }
 
-    fun cancelActive() {
-        queue.clear()
-        currentJob?.cancel()
-        AppLog.i("Transfer", "User cancelled active transfer")
-    }
+    suspend fun drain() = queue.awaitEmpty()
 
-    suspend fun drain() {
-        while (true) {
-            val req = queue.poll() ?: break
-            val job = scope.launch {
-                when (req) {
-                    is TransferJobRequest -> executeBatch(req)
-                    is ExtractJobRequest -> executeExtract(req)
-                    is ZipJobRequest -> executeZip(req)
-                    is DiscJob -> runArchiveJob(
-                        req.action.label, req.source.name, "Checking disc…",
-                        listOf(StorageType.LOCAL to FilePaths.parent(req.source.path)),
-                    ) { cb ->
-                        DiscTools.execute(req.source, req.action, { phase, done, total ->
-                            cb.onFiles(0, 1, phase)
-                            cb.onBytes(done, total)
-                        }, cb.isCancelled, req.preset)
-                    }
-                }
-            }
-            currentJob = job
-            job.join()
-            currentJob = null
-        }
-        _active.value = null
-    }
-
-    private suspend fun executeBatch(req: TransferJobRequest) {
+    private suspend fun executeBatch(req: TransferJobRequest, ticket: QueueTicket) {
         val label = "Manual ${req.action.label}"
-        val batchCount = req.files.size
         var ok = 0
         var fail = 0
         var kept = 0
@@ -213,21 +221,8 @@ object TransferManager {
         val touched = mutableListOf<Pair<StorageType, String>>()
         touched += req.destStorage to req.destPath
 
-        for ((idx, f) in req.files.withIndex()) {
+        for (f in req.files) {
             touched += f.storage to FilePaths.parent(f.path)
-            val title = if (batchCount > 1) "${req.action.label} (${idx + 1}/$batchCount) · ${f.name}" else "${req.action.label} · ${f.name}"
-            _active.value = ActiveTransferState(
-                title = title,
-                progress = TransferProgress(
-                    doneItems = 0,
-                    totalItems = if (f.isDir) 0 else 1,
-                    bytesDone = 0L,
-                    totalBytes = if (f.isDir) 0L else f.size.coerceAtLeast(0L),
-                    currentName = f.name,
-                    phase = if (f.isDir) "Scanning folder…" else "",
-                ),
-                queuedBatches = queue.size,
-            )
             try {
                 val outcome = App.storage.transferWithProgress(
                     srcType = f.storage,
@@ -236,9 +231,7 @@ object TransferManager {
                     destDirPath = req.destPath,
                     action = req.action,
                     conflict = req.conflict,
-                    onProgress = { p ->
-                        _active.value = ActiveTransferState(title = title, progress = p, queuedBatches = queue.size)
-                    },
+                    onProgress = ticket::report,
                 )
                 when (outcome) {
                     is TransferOutcome.Completed -> {
@@ -331,7 +324,8 @@ object TransferManager {
             fail > 0 -> "${req.action.label}: $ok done, $fail failed (see Activity)$keptNote"
             else -> "${req.action.label}: $ok done$keptNote"
         }
-        _events.tryEmit(TransferDoneEvent(summary, touched.distinct()))
+        val quiet = !cancelled && fail == 0 && kept == 0 && queue.rows.value.any { it.phase == QueuePhase.WAITING && it.blocked == null }
+        _events.emit(TransferDoneEvent(if (quiet) "" else summary, touched.distinct()))
     }
 
     private class ArchiveCallbacks(
@@ -342,20 +336,20 @@ object TransferManager {
 
     /** Runs an extract/zip job with banner + notification progress; [work] returns the success message. */
     private suspend fun runArchiveJob(
+        ticket: QueueTicket,
         verb: String,
         name: String,
         phase: String,
         touched: List<Pair<StorageType, String>>,
         work: (ArchiveCallbacks) -> String,
     ) {
-        val title = "$verb · $name"
         val job = currentCoroutineContext()[Job]
         var files = 0
         var totalFiles = 0
         var currentName = name
         var bytesDone = 0L
         var totalBytes = 0L
-        val meter = ProgressMeter(callback = { p -> _active.value = ActiveTransferState(title, p, queue.size) })
+        val meter = ProgressMeter(callback = ticket::report, job = job)
         meter.emit(0, 0, 0L, 0L, name, phase = phase, force = true)
         AppLog.i(verb, "$verb $name started")
 
@@ -387,9 +381,9 @@ object TransferManager {
         _events.tryEmit(TransferDoneEvent(summary, touched))
     }
 
-    private suspend fun executeExtract(req: ExtractJobRequest) {
+    private suspend fun executeExtract(req: ExtractJobRequest, ticket: QueueTicket) {
         val name = FilePaths.name(req.archivePath)
-        runArchiveJob(
+        runArchiveJob(ticket,
             verb = "Extract",
             name = name,
             phase = "Opening archive…",
@@ -407,9 +401,9 @@ object TransferManager {
         }
     }
 
-    private suspend fun executeZip(req: ZipJobRequest) {
+    private suspend fun executeZip(req: ZipJobRequest, ticket: QueueTicket) {
         val name = FilePaths.name(req.destZipPath)
-        runArchiveJob(
+        runArchiveJob(ticket,
             verb = "Zip",
             name = name,
             phase = "Scanning files…",
@@ -442,8 +436,8 @@ class TransferService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                TransferManager.cancelActive()
-                if (!TransferManager.keepAliveActive.value) {
+                TransferManager.queue.cancel(intent.getLongExtra("item", -1L))
+                if (!TransferManager.hasWork() && !TransferManager.keepAliveActive.value) {
                     stopSelfSafely()
                     return START_NOT_STICKY
                 }
@@ -465,6 +459,10 @@ class TransferService : Service() {
                 val updater = launch {
                     val nm = getSystemService(NotificationManager::class.java)
                     while (isActive) {
+                        val busy = TransferManager.queue.rows.value.any {
+                            it.phase == QueuePhase.RUNNING || it.phase == QueuePhase.PAUSING || it.phase == QueuePhase.CANCELLING
+                        }
+                        if (busy || TransferManager.keepAliveActive.value) acquireLocks() else releaseLocks()
                         runCatching { nm.notify(NOTE_ID, buildNotification(this@TransferService)) }
                         delay(750L)
                     }
@@ -495,7 +493,7 @@ class TransferService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun acquireLocks() {
+    @Synchronized private fun acquireLocks() {
         if (wake?.isHeld != true) {
             wake = runCatching {
                 (getSystemService(Context.POWER_SERVICE) as PowerManager)
@@ -515,7 +513,7 @@ class TransferService : Service() {
         }
     }
 
-    private fun releaseLocks() {
+    @Synchronized private fun releaseLocks() {
         runCatching { wake?.let { if (it.isHeld) it.release() } }
         runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
         wake = null
@@ -542,7 +540,7 @@ class TransferService : Service() {
         const val ACTION_STOP_KEEP_ALIVE = "com.shigarui.sorted.STOP_KEEP_ALIVE"
 
         fun buildNotification(ctx: Context): Notification {
-            val active = TransferManager.active.value
+            val active = TransferManager.queue.rows.value.firstOrNull()
             val open = PendingIntent.getActivity(
                 ctx,
                 0,
@@ -553,8 +551,8 @@ class TransferService : Service() {
             if (active != null) {
                 val cancel = PendingIntent.getService(
                     ctx,
-                    1,
-                    Intent(ctx, TransferService::class.java).setAction(ACTION_CANCEL),
+                    active.id.toInt(),
+                    Intent(ctx, TransferService::class.java).setAction(ACTION_CANCEL).putExtra("item", active.id),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 val prog = active.progress
@@ -568,7 +566,7 @@ class TransferService : Service() {
 
                 return NotificationCompat.Builder(ctx, App.CH_TRANSFERS)
                     .setSmallIcon(R.drawable.ic_launcher_foreground)
-                    .setContentTitle(active.title)
+                    .setContentTitle("${active.phase.label} · ${active.title}")
                     .setContentText(text)
                     .setProgress(100, prog.percent, prog.isIndeterminate)
                     .setOngoing(true)

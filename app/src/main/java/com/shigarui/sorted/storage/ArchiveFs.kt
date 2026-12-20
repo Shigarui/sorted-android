@@ -130,11 +130,11 @@ object ArchiveFs {
             onProgress?.invoke(done, total, name)
         }
         return when (format) {
-            ArchiveFormat.ZIP -> extractAllZip(archivePath, dest, canonicalDest, conflict, progress)
+            ArchiveFormat.ZIP -> extractAllZip(archivePath, dest, canonicalDest, conflict, progress, onBytes, isCancelled)
             ArchiveFormat.RAR -> extractAllRar(archivePath, dest, canonicalDest, conflict, progress, onBytes, isCancelled)
             ArchiveFormat.SEVEN_Z -> extractAll7z(archivePath, dest, canonicalDest, conflict, progress, onBytes, isCancelled)
             ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ ->
-                extractAllTar(archivePath, dest, canonicalDest, conflict, progress, format)
+                extractAllTar(archivePath, dest, canonicalDest, conflict, progress, format, onBytes, isCancelled)
         }
     }
 
@@ -287,15 +287,42 @@ object ArchiveFs {
         }
     }
 
+    // Use a sibling temporary file so cancelling a large entry cannot publish a partial file.
+    private fun copyEntry(input: java.io.InputStream, target: File, buffer: ByteArray,
+                          cancelled: () -> Boolean, progress: (Int) -> Unit) {
+        val temp = File.createTempFile(".sorted-extract-", ".tmp", target.parentFile)
+        try {
+            temp.outputStream().use { out ->
+                while (true) {
+                    if (cancelled()) throw java.util.concurrent.CancellationException("Extraction cancelled")
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    progress(n)
+                }
+            }
+            if (cancelled()) throw java.util.concurrent.CancellationException("Extraction cancelled")
+            java.nio.file.Files.move(temp.toPath(), target.toPath())
+        } finally { temp.delete() }
+    }
+
     private fun extractAllZip(
         archivePath: String,
         dest: File,
         canonicalDest: String,
         conflict: ConflictPolicy,
         onProgress: ((Int, Int, String) -> Unit)?,
+        onBytes: ((Long, Long) -> Unit)?,
+        isCancelled: () -> Boolean,
     ): Int {
-        val entries = listZip(archivePath)
-        val totalFiles = entries.count { !it.isDir }
+        // Central directory metadata avoids decompressing the whole ZIP twice.
+        val sizes = java.util.zip.ZipFile(archivePath).use { zip ->
+            zip.entries().asSequence().filterNot { it.isDirectory }.map { it.size.coerceAtLeast(0L) }.toList()
+        }
+        val totalFiles = sizes.size
+        val totalBytes = sizes.sum()
+        var bytesDone = 0L
+        val buffer = ByteArray(128 * 1024)
         var done = 0
         ZipInputStream(BufferedInputStream(FileInputStream(archivePath))).use { zis ->
             while (true) {
@@ -307,7 +334,11 @@ object ArchiveFs {
                         target.mkdirs()
                     } else {
                         target.parentFile?.mkdirs()
-                        BufferedOutputStream(FileOutputStream(target)).use { zis.copyTo(it, 64 * 1024) }
+                        onProgress?.invoke(done, totalFiles, target.name)
+                        copyEntry(zis, target, buffer, isCancelled) { n ->
+                            bytesDone += n
+                            onBytes?.invoke(bytesDone, totalBytes)
+                        }
                         done++
                         onProgress?.invoke(done, totalFiles, target.name)
                     }
@@ -583,9 +614,14 @@ object ArchiveFs {
         conflict: ConflictPolicy,
         onProgress: ((Int, Int, String) -> Unit)?,
         format: ArchiveFormat,
+        onBytes: ((Long, Long) -> Unit)?,
+        isCancelled: () -> Boolean,
     ): Int {
-        val allEntries = listTar(archivePath, format)
-        val totalFiles = allEntries.count { !it.isDir }
+        val sizes = listTar(archivePath, format).filterNot { it.isDir }.map { it.size }
+        val totalFiles = sizes.size
+        val totalBytes = sizes.sum()
+        var bytesDone = 0L
+        val buffer = ByteArray(128 * 1024)
         var done = 0
         openTarInput(archivePath, format).use { tis ->
             var e: TarArchiveEntry? = tis.nextEntry
@@ -597,7 +633,11 @@ object ArchiveFs {
                         target.mkdirs()
                     } else {
                         target.parentFile?.mkdirs()
-                        FileOutputStream(target).use { fos -> tis.copyTo(fos, 64 * 1024) }
+                        onProgress?.invoke(done, totalFiles, target.name)
+                        copyEntry(tis, target, buffer, isCancelled) { n ->
+                            bytesDone += n
+                            onBytes?.invoke(bytesDone, totalBytes)
+                        }
                         done++
                         onProgress?.invoke(done, totalFiles, target.name)
                     }

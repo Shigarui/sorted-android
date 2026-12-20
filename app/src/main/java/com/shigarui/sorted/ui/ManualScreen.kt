@@ -142,6 +142,10 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "Transfer queue",
+                    "Tap the queue banner in Files or press Select → Transfer queue. Each selected item, ZIP, extraction, disc job or installer preparation has its own progress. Pause takes effect at the next checkpoint and lets other waiting items run. Start now or Resume pauses the current job and runs your choice next. Resume paused items explicitly. Jobs using overlapping paths wait for each other. Cancel affects one item and keeps already completed files. Long network pauses may time out. Pauses last only while Sorted is running. Android controls the final installation prompt.",
+                ),
+                ManualEntry(
                     "Read PDF, TXT and Markdown",
                     "Tap a document or press A in Files. D-pad up/down scrolls. L/R turns pages. X/Y changes zoom or text size. Pan wide PDFs with left/right. In Markdown, Select switches between formatted text and source. Press R3 or tap the conversion icon to save a copy. Markdown is first when available. PDF import needs selectable text and Android 15 or later. PDF output is limited to 500 pages. Links and images stay offline. B closes the reader. Long-press a local file for Open with… if you prefer another app. Text files are limited to 4 MiB and 100,000 lines. PDFs copied into cache are limited to 128 MiB.",
                 ),
