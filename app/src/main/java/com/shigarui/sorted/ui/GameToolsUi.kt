@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.heightIn
+import kotlinx.coroutines.ensureActive
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -181,7 +183,7 @@ private class Run {
         }
     var progress by mutableFloatStateOf(0f)
     var label by mutableStateOf("")
-    val busy: Boolean get() = job?.isActive == true
+    val busy: Boolean get() = current != null
     fun cancelled() = job?.isActive != true
 }
 
@@ -495,6 +497,29 @@ private fun CompressTool(dir: File, scan: List<File>? = null) {
 // ---------------------------------------------------------------- 5. Fix-ups
 
 @Composable
+private fun ReviewTrims(items: List<RomTools.TrimCandidate>, close: () -> Unit, confirm: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = close, containerColor = Pal.Sheet,
+        title = { Text("Trim ${items.size} DS games?") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Text("Up to ${FilePaths.humanSize(items.sumOf { it.reduction })} less ROM data. Sorted skips changed files and non-padding data.")
+                    Text("Originals go to Trash or stay beside the game as .untrimmed if Trash is off. Space is freed only after removing backups. Keep them until you test the games.", color = Pal.Silver)
+                }
+                items(items, key = { it.file.path }) {
+                    Text("${it.file.name}  ·  −${FilePaths.humanSize(it.reduction)}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            FocusOnOpen(cancel)
+        },
+        dismissButton = { TextButton(onClick = close, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = confirm) { Text("Trim all") } },
+    )
+}
+
+@Composable
 private fun FixupsTool(dir: File) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -503,6 +528,9 @@ private fun FixupsTool(dir: File) {
 
     if (rows == null) Text("Scan checks headers without changing files. Fix-ups replace the original after verification.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
     var scanned by remember { mutableStateOf<List<File>?>(null) }
+    var trims by remember { mutableStateOf<List<RomTools.TrimCandidate>>(emptyList()) }
+    var review by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf("") }
     var compress by remember { mutableStateOf(false) }
     if (compress) {
         androidx.activity.compose.BackHandler { compress = false }
@@ -511,21 +539,78 @@ private fun FixupsTool(dir: File) {
         return
     }
     fun scan() {
+        report = ""
         run.job = scope.launch {
+            val candidates = mutableListOf<RomTools.TrimCandidate>()
+            val files = withContext(Dispatchers.IO) {
+                GameDupes.gameFiles(dir, false).filter { it.extension.lowercase() !in setOf("zip", "7z") }
+            }
             rows = withContext(Dispatchers.IO) {
-                val files = GameDupes.gameFiles(dir, false).filter { it.extension.lowercase() !in setOf("zip", "7z") }
-                scanned = files
                 files.mapIndexed { i, f ->
+                    ensureActive()
                     run.progress = i / files.size.coerceAtLeast(1).toFloat(); run.label = f.name
-                    Triple(f, RomTools.applicable(f), runCatching { RomTools.checkHeader(f) }.getOrNull())
+                    val fixes = RomTools.applicable(f)
+                    if (RomTools.Fix.TRIM_NDS in fixes) RomTools.previewTrim(f)?.let { candidates.add(it) }
+                    Triple(f, fixes, runCatching { RomTools.checkHeader(f) }.getOrNull())
                 }.filter { it.second.isNotEmpty() || it.third != null }
+            }
+            scanned = files
+            trims = candidates.sortedBy { it.file.name.lowercase() }
+        }
+    }
+    if (review) ReviewTrims(trims, close = { review = false }) {
+        review = false
+        val batch = trims
+        report = ""
+        run.job = scope.launch {
+            val completed = mutableSetOf<File>()
+            var reduced = 0L
+            var failed = 0
+            try {
+                withContext(Dispatchers.IO) {
+                    for ((index, item) in batch.withIndex()) {
+                        ensureActive()
+                        run.label = "${index + 1}/${batch.size}  ${item.file.name}"
+                        run.progress = index.toFloat() / batch.size
+                        try {
+                            RomTools.trimReviewed(item, { ensureActive() }) { original ->
+                                val trash = App.storage.trashFor(original.absolutePath)
+                                if (trash != null) trash.moveToTrash(original.absolutePath)
+                                else {
+                                    val backup = File(original.parentFile, original.name + ".untrimmed")
+                                    java.nio.file.Files.move(original.toPath(), backup.toPath())
+                                }
+                            }
+                            completed.add(item.file)
+                            reduced += item.reduction
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) {
+                            failed++
+                            AppLog.w("Trim", "${item.file.name}: ${e.message}")
+                        }
+                    }
+                }
+            } finally {
+                trims = batch.filterNot { it.file in completed }
+                rows = rows?.map { row ->
+                    if (row.first in completed) row.copy(second = row.second - RomTools.Fix.TRIM_NDS) else row
+                }
+                report = (if (!isActive) "Stopped. " else "") +
+                    "Trimmed ${completed.size} · ${FilePaths.humanSize(reduced)} smaller" +
+                    if (failed > 0) " · $failed skipped or failed (see log)" else ""
+                refreshPanes()
+                toast(ctx, report)
             }
         }
     }
-    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AccentButton("Scan", enabled = !run.busy) { scan() }
-        if (scanned != null) TextButton(enabled = !run.busy, onClick = { compress = true }) { Text("Compress all…") }
+        if (scanned != null) {
+            TextButton(enabled = !run.busy && trims.isNotEmpty(), onClick = { review = true }) { Text("Trim all (${trims.size})") }
+            TextButton(enabled = !run.busy, onClick = { compress = true }) { Text("Compress all…") }
+        }
     }
+    if (report.isNotEmpty()) Text(report, color = Pal.Silver, style = MaterialTheme.typography.bodySmall)
     RunBar(run)
     val list = rows ?: return
     if (list.isEmpty()) { Text("Nothing to fix or check here (N64, SNES, Mega Drive, DS and PC Engine ROMs, not inside archives).", color = Pal.Silver); return }
@@ -538,8 +623,8 @@ private fun FixupsTool(dir: File) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     fixes.forEach { fix ->
-                        TextButton(onClick = {
-                            scope.launch {
+                        TextButton(enabled = !run.busy, onClick = {
+                            run.job = scope.launch {
                                 val r = runCatching {
                                     withContext(Dispatchers.IO) {
                                         RomTools.apply(f, fix) { orig ->

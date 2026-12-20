@@ -18,11 +18,74 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertThrows
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.zip.ZipFile
 
 class GamesTest {
+    private fun paddedDs(pad: Int = 255, signature: Boolean = false): ByteArray {
+        val used = 262144
+        val bytes = ByteArray(524288) { pad.toByte() }
+        bytes.fill(0, 0, used)
+        bytes[0x82] = 4
+        val crc = RomTools.crc16(bytes, 0, 0x15e)
+        bytes[0x15e] = crc.toByte()
+        bytes[0x15f] = (crc shr 8).toByte()
+        if (signature) { bytes[used] = 97; bytes[used + 1] = 99 }
+        return bytes
+    }
+
+    @Test fun batchTrimsReviewedFilesAndPreservesOriginals() {
+        val dir = tmp.newFolder("batch")
+        for (pad in listOf(0, 255)) {
+            val data = paddedDs(pad, signature = pad == 255)
+            val file = File(dir, "$pad.NDS").apply { writeBytes(data) }
+            val plan = requireNotNull(RomTools.previewTrim(file))
+            val expected = 262144 + if (pad == 255) 136 else 0
+            assertEquals((data.size - expected).toLong(), plan.reduction)
+            val backup = File(dir, file.name + ".untrimmed")
+            RomTools.trimReviewed(plan, {}) { java.nio.file.Files.move(it.toPath(), backup.toPath()) }
+            assertTrue(data.contentEquals(backup.readBytes()))
+            assertTrue(data.copyOf(expected).contentEquals(file.readBytes()))
+            assertNull(RomTools.previewTrim(file))
+        }
+    }
+
+    @Test fun batchRejectsDamagedChangedOrNonPaddingData() {
+        val dir = tmp.newFolder("unchanged")
+        val file = File(dir, "extended.dsi")
+        file.writeBytes(paddedDs().also { it[1] = 1 })
+        assertNull(RomTools.previewTrim(file))
+        val data = paddedDs().also { it[it.lastIndex] = 42 }
+        file.writeBytes(data)
+        val plan = requireNotNull(RomTools.previewTrim(file))
+        assertThrows(java.io.IOException::class.java) { RomTools.trimReviewed(plan, {}) { error("Unexpected replacement") } }
+        assertTrue(file.readBytes().contentEquals(data))
+        file.appendBytes(byteArrayOf(1))
+        assertThrows(java.io.IOException::class.java) { RomTools.trimReviewed(plan, {}) { error("Unexpected replacement") } }
+        assertEquals(1, dir.listFiles()!!.size)
+        assertNull(RomTools.previewTrim(File(dir, "game.gba").apply { writeBytes(paddedDs()) }))
+    }
+
+    @Test fun batchCancellationAndBackupConflictKeepTheSource() {
+        val dir = tmp.newFolder("stop")
+        val file = File(dir, "game.nds").apply { writeBytes(paddedDs()) }
+        val plan = requireNotNull(RomTools.previewTrim(file))
+        var checks = 0
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            RomTools.trimReviewed(plan, { if (++checks == 5) throw java.util.concurrent.CancellationException() }) { error("Unexpected replacement") }
+        }
+        assertEquals(1, dir.listFiles()!!.size)
+        val old = File(dir, "game.nds.untrimmed").apply { writeText("previous") }
+        assertThrows(java.nio.file.FileAlreadyExistsException::class.java) {
+            RomTools.trimReviewed(plan, {}) { java.nio.file.Files.move(it.toPath(), old.toPath()) }
+        }
+        assertTrue(paddedDs().contentEquals(file.readBytes()))
+        assertEquals("previous", old.readText())
+        assertEquals(2, dir.listFiles()!!.size)
+    }
+
     @Test fun streamN64BothOrdersAcrossChunks() {
         for (word in listOf(2, 4)) {
             val data = ByteArray(262148) { (it * 31).toByte() }

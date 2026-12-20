@@ -112,7 +112,46 @@ object RomTools {
         }
     }
 
-    private fun writeVerified(f: File, tmp: File, fix: Fix) {
+    data class TrimCandidate(val file: File, val original: Long, val trimmed: Long, val modified: Long) {
+        val reduction: Long get() = original - trimmed
+    }
+
+    /** Cheap preview only. Validate the discarded bytes again when the user confirms. */
+    fun previewTrim(file: File): TrimCandidate? {
+        if (file.extension.lowercase() !in setOf("nds", "dsi") || !file.isFile ||
+            java.nio.file.Files.isSymbolicLink(file.toPath())) return null
+        return try {
+            RandomAccessFile(file, "r").use { input ->
+                val size = input.length()
+                val header = ByteArray(0x160)
+                input.readFully(header)
+                if (checkNds(header).ok != true) return null
+                val length = ndsTrimmedSize(input)
+                if (length >= size) null else TrimCandidate(file, size, length, file.lastModified())
+            }
+        } catch (_: IOException) { null }
+    }
+
+    /** Never discard extended content (including DSi data) based on a header size alone. */
+    private fun RandomAccessFile.checkPadding(start: Long, check: () -> Unit) {
+        seek(start)
+        val pad = read()
+        if (pad != 0 && pad != 255) throw IOException("Trailing data is not padding")
+        chunks(start, length() - start) { bytes, count ->
+            check()
+            for (i in 0 until count) {
+                if (bytes[i] != pad.toByte()) throw IOException("Trailing data is not uniform padding")
+            }
+        }
+    }
+
+    fun trimReviewed(item: TrimCandidate, check: () -> Unit, preserve: (File) -> Unit): File {
+        check()
+        if (previewTrim(item.file) != item) throw IOException("File changed since the scan")
+        return applyVerified(item.file, Fix.TRIM_NDS, preserve, item, check)
+    }
+
+    private fun writeVerified(f: File, tmp: File, fix: Fix, reviewed: TrimCandidate?, checkRunning: () -> Unit) {
         val modified = f.lastModified()
         RandomAccessFile(f, "r").use { src ->
             val originalSize = src.length()
@@ -132,6 +171,11 @@ object RomTools {
                 }
                 Fix.N64_TO_Z64 -> originalSize
             }
+            if (reviewed != null) {
+                if (reviewed.original != originalSize || reviewed.modified != modified || reviewed.trimmed != length)
+                    throw IOException("File changed since the scan")
+                src.checkPadding(length, checkRunning)
+            }
             // Detect once from the first word. Later chunks contain arbitrary game data.
             val order = if (fix == Fix.N64_TO_Z64) {
                 n64Order(ByteArray(4).also { src.readFully(it) }).also {
@@ -141,6 +185,7 @@ object RomTools {
             } else null
             fun transform(handle: (ByteArray, Int) -> Unit) {
                 src.chunks(start, length, smd) { bytes, n ->
+                    checkRunning()
                     if (order != null) normalize(bytes, n, order)
                     handle(bytes, n)
                 }
@@ -349,7 +394,11 @@ object RomTools {
      * Applies [fix] to [f]: writes `<name>.tmp`, checks it, then replaces [f] (keeping its name, or the new
      * extension for .z64 / .md). Returns the resulting file.
      */
-    fun apply(f: File, fix: Fix, disposeOriginal: (File) -> Unit = { it.delete() }): File {
+    fun apply(f: File, fix: Fix, disposeOriginal: (File) -> Unit = { it.delete() }): File =
+        applyVerified(f, fix, disposeOriginal, null) {}
+
+    private fun applyVerified(f: File, fix: Fix, disposeOriginal: (File) -> Unit,
+                              reviewed: TrimCandidate?, checkRunning: () -> Unit): File {
         val ext = when (fix) {
             Fix.N64_TO_Z64 -> "z64"
             Fix.SMD_TO_MD -> "md"
@@ -360,13 +409,19 @@ object RomTools {
         val tmp = File(f.parentFile, ".${target.name}.sorted-tmp")
         if (!tmp.createNewFile()) throw IOException("Check existing recovery file ${tmp.name}")
         try {
-            writeVerified(f, tmp, fix)
+            writeVerified(f, tmp, fix, reviewed, checkRunning)
+            checkRunning()
         } catch (e: Exception) {
             tmp.delete()
             throw e
         }
         if (target == f) {
-            disposeOriginal(f)
+            try {
+                disposeOriginal(f)
+            } catch (e: Exception) {
+                if (f.exists()) tmp.delete()
+                throw e
+            }
             if (f.exists() || !tmp.renameTo(f)) throw IOException("Could not replace ${f.name} (new copy kept as ${tmp.name})")
         } else {
             if (!tmp.renameTo(target)) { tmp.delete(); throw IOException("Could not write ${target.name}") }
