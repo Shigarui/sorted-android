@@ -75,13 +75,14 @@ private fun MenuRow(label: String, enabled: Boolean = true, focus: FocusRequeste
 
 /** Puts focus on [fr] once the dialog window is up, so the D-pad starts there. */
 @Composable
-private fun FocusOnOpen(fr: FocusRequester) {
+internal fun FocusOnOpen(fr: FocusRequester) {
     LaunchedEffect(Unit) { repeat(5) { delay(60); if (runCatching { fr.requestFocus() }.isSuccess) return@LaunchedEffect } }
 }
 
 /** Select: quick access to the guide, search, sort, the other pane, Places, the other tabs and Trash. */
 @Composable
 fun QuickAccessDialog(
+    onGameTools: () -> Unit,
     otherPaneNumber: Int,
     onGuide: () -> Unit, onSearch: () -> Unit, onSort: () -> Unit, onSwitchPane: () -> Unit, onPlaces: () -> Unit,
     onTab: (String) -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit,
@@ -95,6 +96,7 @@ fun QuickAccessDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 MenuRow("Controller guide", focus = first, onClick = onGuide)
                 MenuRow("Search this folder", onClick = onSearch)
+                MenuRow("Game Tools", onClick = onGameTools)
                 MenuRow("Sort & folder tools", onClick = onSort)
                 MenuRow("Switch to pane $otherPaneNumber", onClick = onSwitchPane)
                 MenuRow("Places (storage, bookmarks)", onClick = onPlaces)
@@ -173,7 +175,7 @@ fun ControllerGuideDialog(onDismiss: () -> Unit) {
         "B" to "Close search, clear marks, then up one folder",
         "X" to "Mark / unmark without opening",
         "Y" to "Actions for this file, or for everything marked",
-        "Select / Start" to "Quick access: guide, search, tabs, Trash",
+        "Select / Start" to "Quick access: Game Tools, search, tabs, Trash",
         "In menus and dialogs" to "D-pad moves, A picks, B closes",
     )
     AlertDialog(

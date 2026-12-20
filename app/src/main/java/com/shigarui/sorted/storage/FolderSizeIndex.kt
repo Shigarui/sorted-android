@@ -36,7 +36,14 @@ class FolderSizeIndex(
     private val cacheFile = File(ctx.filesDir, "folder_size_index.tsv")
 
     private val map = ConcurrentHashMap<String, FolderSizeInfo>()
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    // Publish registration and completion atomically, even for a single remaining scan.
+    @Synchronized
+    private fun markScanning(key: String, start: Boolean): Boolean {
+        val current = _scanning.value
+        if (start == (key in current)) return false
+        _scanning.value = if (start) current + key else current - key
+        return true
+    }
 
     private val _sizes = MutableStateFlow<Map<String, FolderSizeInfo>>(emptyMap())
     val sizes: StateFlow<Map<String, FolderSizeInfo>> = _sizes
@@ -73,8 +80,7 @@ class FolderSizeIndex(
                 val existing = map[k]
                 if (existing != null && now - existing.computedAtMs < FRESH_MS) continue
             }
-            if (!inFlight.add(k)) continue
-            _scanning.value = inFlight.toSet()
+            if (!markScanning(k, true)) continue
 
             scope.launch {
                 try {
@@ -84,8 +90,7 @@ class FolderSizeIndex(
                 } catch (e: Exception) {
                     AppLog.w("Index", "Size index skipped for ${entry.storage}:${entry.path}: ${e.message}")
                 } finally {
-                    inFlight.remove(k)
-                    _scanning.value = inFlight.toSet()
+                    markScanning(k, false)
                     publish()
                     persistIfDirty()
                 }

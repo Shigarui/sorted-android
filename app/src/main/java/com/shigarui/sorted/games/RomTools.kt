@@ -70,12 +70,48 @@ object RomTools {
     // ---------------------------------------------------------------- DS trim
 
     /** Trimmed size of a DS ROM: the "used ROM size" in the header (+ 0x88 bytes of RSA signature when present). */
-    fun ndsTrimmedSize(data: ByteArray): Int {
-        if (data.size < 0x200) throw IOException("Not a DS ROM")
-        val used = le32(data, 0x80)
-        if (used <= 0 || used > data.size) throw IOException("DS header size looks wrong")
-        val withSig = used + 0x88
-        return if (withSig <= data.size && data.copyOfRange(used, withSig).let { s -> s[0] == 'a'.code.toByte() && s[1] == 'c'.code.toByte() }) withSig else used
+    private fun ndsTrimmedSize(input: java.io.RandomAccessFile): Long {
+        val size = input.length()
+        if (size < 0x200) throw IOException("Not a DS ROM")
+        input.seek(0x80)
+        val used = Integer.reverseBytes(input.readInt()).toLong()
+        if (used !in 0x200L..size) throw IOException("DS header size looks wrong")
+        input.seek(used)
+        return if (used + 0x88 <= size && input.read() == 97 && input.read() == 99) used + 0x88 else used
+    }
+
+    // Compare the completed copy byte for byte before handing the original to Trash.
+    private fun trimDs(f: File, tmp: File) {
+        val modified = f.lastModified()
+        java.io.RandomAccessFile(f, "r").use { src ->
+            val originalSize = src.length()
+            val length = ndsTrimmedSize(src)
+            if (length >= originalSize) throw IOException("Nothing to trim")
+            val buf = ByteArray(128 * 1024)
+            val check = ByteArray(buf.size)
+            fun chunks(handle: (Int) -> Unit) {
+                src.seek(0)
+                var left = length
+                while (left > 0) {
+                    val n = minOf(left, buf.size.toLong()).toInt()
+                    src.readFully(buf, 0, n)
+                    handle(n)
+                    left -= n
+                }
+            }
+            tmp.outputStream().use { out ->
+                chunks { out.write(buf, 0, it) }
+                out.fd.sync()
+            }
+            java.io.RandomAccessFile(tmp, "r").use { copy ->
+                if (copy.length() != length) throw IOException("Unexpected trim length")
+                chunks { n ->
+                    copy.readFully(check, 0, n)
+                    if (!java.util.Arrays.equals(buf, 0, n, check, 0, n)) throw IOException("Trim verification failed")
+                }
+            }
+            if (f.length() != originalSize || f.lastModified() != modified) throw IOException("Original changed during trim")
+        }
     }
 
     // ---------------------------------------------------------------- header checksums
@@ -195,13 +231,13 @@ object RomTools {
     /** Runs the header check that fits [f]'s console (N64, SNES, Mega Drive, DS). */
     fun checkHeader(f: File): Check? {
         val c = Console.detect(f) ?: return null
+        if (c == Console.NDS) return checkNds(Console.readAt(f, 0L, 0x160) ?: throw IOException("Cannot read DS header"))
         if (f.length() > 128L * 1024 * 1024) return Check(c.label, null, "Too big to check here")
         val data = f.readBytes()
         return when (c) {
             Console.N64 -> checkN64(data)
             Console.SNES -> checkSnes(if (hasCopierHeader(data.size.toLong())) stripHeader(data) else data)
             Console.MD -> checkMd(if (isSmd(data)) smdToMd(data) else data)
-            Console.NDS -> checkNds(data)
             else -> null
         }
     }
@@ -234,19 +270,47 @@ object RomTools {
      * extension for .z64 / .md). Returns the resulting file.
      */
     fun apply(f: File, fix: Fix, disposeOriginal: (File) -> Unit = { it.delete() }): File {
-        if (f.length() > 512L * 1024 * 1024) throw IOException("${f.name} is too big for this fix-up")
-        val data = f.readBytes()
-        val (out, ext) = when (fix) {
-            Fix.N64_TO_Z64 -> toZ64(data) to "z64"
-            Fix.SMD_TO_MD -> smdToMd(data) to "md"
-            Fix.STRIP_COPIER -> { if (!hasCopierHeader(data.size.toLong())) throw IOException("No copier header"); stripHeader(data) to f.extension }
-            Fix.TRIM_NDS -> data.copyOf(ndsTrimmedSize(data)) to f.extension
+        val ext = when (fix) {
+            Fix.N64_TO_Z64 -> "z64"
+            Fix.SMD_TO_MD -> "md"
+            else -> f.extension
         }
         val target = File(f.parentFile, f.nameWithoutExtension + "." + ext)
         if (target != f && target.exists()) throw IOException("${target.name} already exists")
         val tmp = File(f.parentFile, ".${target.name}.sorted-tmp")
-        tmp.writeBytes(out)
-        if (tmp.length() != out.size.toLong() || !tmp.readBytes().contentEquals(out)) { tmp.delete(); throw IOException("Check after writing failed") }
+        if (!tmp.createNewFile()) throw IOException("Check existing recovery file ${tmp.name}")
+        try {
+            if (fix == Fix.TRIM_NDS) {
+                trimDs(f, tmp)
+            } else {
+                if (f.length() > 128L * 1024 * 1024) throw IOException("${f.name} is too big for this fix-up")
+                val data = f.readBytes()
+                val out = when (fix) {
+                    Fix.N64_TO_Z64 -> toZ64(data)
+                    Fix.SMD_TO_MD -> smdToMd(data)
+                    Fix.STRIP_COPIER -> {
+                        if (!hasCopierHeader(data.size.toLong())) throw IOException("No copier header")
+                        stripHeader(data)
+                    }
+                    Fix.TRIM_NDS -> error("Handled by streaming trim")
+                }
+                tmp.writeBytes(out)
+                java.io.RandomAccessFile(tmp, "r").use { copy ->
+                    if (copy.length() != out.size.toLong()) throw IOException("Check after writing failed")
+                    val check = ByteArray(128 * 1024)
+                    for (offset in out.indices step check.size) {
+                        val n = minOf(check.size, out.size - offset)
+                        copy.readFully(check, 0, n)
+                        if (!java.util.Arrays.equals(out, offset, offset + n, check, 0, n)) {
+                            throw IOException("Check after writing failed")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         if (target == f) {
             disposeOriginal(f)
             if (f.exists() || !tmp.renameTo(f)) throw IOException("Could not replace ${f.name} (new copy kept as ${tmp.name})")

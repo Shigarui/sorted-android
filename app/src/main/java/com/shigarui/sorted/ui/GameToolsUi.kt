@@ -37,6 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -97,7 +100,9 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
 @Composable
 fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit) {
     var tool by remember { mutableStateOf<GameTool?>(null) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
+    val focus = remember { FocusRequester() }
+    Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxSize().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(14.dp),
         ) {
@@ -112,26 +117,9 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
             Spacer(Modifier.height(8.dp))
             val dir = File(folder)
             when (tool) {
-                null -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(GameTool.entries.toList()) { t ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.05f))
-                                .clickable { tool = t }.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(t.icon, null, tint = Pal.Gold, modifier = Modifier.size(24.dp))
-                            Column(Modifier.padding(start = 12.dp)) {
-                                Text(t.title, style = MaterialTheme.typography.titleSmall)
-                                Text(t.blurb, style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
-                            }
-                        }
-                    }
-                    item {
-                        Text(
-                            "Use these only with games you own. Name lists come from libretro-database on GitHub and are downloaded per console the first time they're needed.",
-                            style = MaterialTheme.typography.labelSmall, color = Pal.Dim, modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
+                null -> {
+                    FocusOnOpen(focus)
+                    ToolList(lastTool, focus) { lastTool = it; tool = it }
                 }
                 GameTool.RENAME -> RenameTool(dir)
                 GameTool.SORT -> SortTool(folder, onDone = onDismiss)
@@ -635,7 +623,7 @@ fun GamesSettingsCard() {
             Icon(Icons.Filled.EmojiEvents, null, tint = Pal.Gold)
             Text("  Games", style = MaterialTheme.typography.titleMedium)
         }
-        Text("Open Game tools from the + button (gamepad icon) in any folder on the phone, an SD card or a USB drive.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver, modifier = Modifier.padding(top = 4.dp))
+        Text("Press Select or R2 → Game Tools, or use the + button in any folder on the phone, an SD card or a USB drive.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver, modifier = Modifier.padding(top = 4.dp))
         androidx.compose.material3.OutlinedTextField(regions, { regions = it }, label = { Text("Preferred regions, best first") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         androidx.compose.material3.OutlinedTextField(raDir, { raDir = it }, label = { Text("RetroArch folder (saves/states renamed with games)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         androidx.compose.material3.OutlinedTextField(raUser, { raUser = it }, label = { Text("RetroAchievements username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -661,5 +649,34 @@ fun GamesSettingsCard() {
             if (lists.isEmpty()) "No name lists downloaded yet." else "Name lists on this phone: ${lists.joinToString(", ")}",
             style = MaterialTheme.typography.labelSmall, color = Pal.Dim, modifier = Modifier.padding(top = 6.dp),
         )
+    }
+}
+
+@Composable
+private fun ToolList(initial: GameTool, focus: FocusRequester, choose: (GameTool) -> Unit) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initial.ordinal)
+    LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(GameTool.entries.toList()) { t ->
+            var focused by remember { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (focused) Pal.BlueLight.copy(alpha = 0.3f) else Color.White.copy(alpha = 0.05f))
+                    .then(if (t == initial) Modifier.focusRequester(focus) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { choose(t) }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(t.icon, null, tint = Pal.Gold, modifier = Modifier.size(24.dp))
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(t.title, style = MaterialTheme.typography.titleSmall)
+                    Text(t.blurb, style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+                }
+            }
+        }
+        item {
+            Text(
+                "Use these only with games you own. Name lists come from libretro-database on GitHub and are downloaded per console the first time they're needed.",
+                style = MaterialTheme.typography.labelSmall, color = Pal.Dim, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }

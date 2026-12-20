@@ -546,8 +546,19 @@ fun FilesScreen(
             onDismiss = { reviewTransfer = null },
         )
     }
+    val openGameTools: () -> Unit = {
+        showQuickAccess = false
+        showSortMenu = false
+        showFabMenu = false
+        if (activePane.storage == StorageType.LOCAL && !activePane.inArchive) {
+            gameToolsFolder = activePane.path
+        } else {
+            toast(ctx, "Open a folder on this device, SD card or USB drive outside an archive for Game Tools.")
+        }
+    }
     if (showQuickAccess) {
         QuickAccessDialog(
+            onGameTools = openGameTools,
             otherPaneNumber = if (activePaneId == 0) 2 else 1,
             onGuide = { showQuickAccess = false; showControllerGuide = true },
             onSearch = { showQuickAccess = false; activePane.searchActive = true },
@@ -606,6 +617,11 @@ fun FilesScreen(
                         Icon(Icons.AutoMirrored.Filled.Sort, "Sort & options", tint = Pal.Silver)
                     }
                     DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = Pal.Sheet) {
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
+                            text = { Text("Game Tools") },
+                            onClick = openGameTools,
+                        )
                         // Sort is remembered per folder; folders without their own use the default.
                         val activeKey = SortRuleEntity.folderKeyOf(activePane.storage, activePane.path)
                         val ownSort = if (activePane.inArchive) null else App.prefs.folderSort(activeKey)?.let { BrowserSort.of(it) }
@@ -1051,10 +1067,7 @@ fun FilesScreen(
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
                         text = { Text("Game tools…") },
-                        onClick = {
-                            showFabMenu = false
-                            gameToolsFolder = activePane.path
-                        },
+                        onClick = openGameTools,
                     )
                 }
                 DropdownMenuItem(

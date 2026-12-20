@@ -378,7 +378,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "Opening Game Tools",
-                    "In any folder on the phone, an SD card or a USB drive, tap the + button → Game tools… (the gamepad icon, under New Auto-Sort Rule). Everything works on that folder. Use these only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
+                    "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Everything works on that folder. Use these only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
                 ),
                 ManualEntry(
                     "RetroArch Folder (Saves, States, Screenshots)",

@@ -387,7 +387,7 @@ private fun FollowUpsStep(onGo: (String) -> Unit) {
     }
     item("NAS, servers & cloud drives", "Synology WebDAV, SFTP, FTP, WebDAV, Google Drive, Dropbox, OneDrive.", "SETTINGS", "Settings → NAS / Connections")
     item("Your first auto-sort rule", "Long-press any file → Create Auto-Sort Rule, or make one from scratch.", "RULES", "Rules → New Rule")
-    item("Game tools", "Official names, console folders, duplicates, compression, RetroAchievements.", "FILES", "Files → ⋮ → Game tools… in your ROMs folder")
+    item("Game tools", "Official names, console folders, duplicates, compression, RetroAchievements.", "FILES", "Files → Select or R2 → Game Tools in your ROMs folder")
     item("Handheld controls", "Button hints, A/B and X/Y swaps, button test.", "SETTINGS", "Settings → Handheld controls")
     item("Rules sync", "Keep your rules as a Markdown file in a synced folder or cloud.", "SETTINGS", "Settings → Rules Markdown Sync")
     item("Look & feel", "Themes, colours and Randomize.", "SETTINGS", "Settings → Theme")

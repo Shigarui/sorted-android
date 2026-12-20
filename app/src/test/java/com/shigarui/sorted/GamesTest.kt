@@ -23,6 +23,37 @@ import java.io.File
 import java.util.zip.ZipFile
 
 class GamesTest {
+    @Test fun trimDsStreamsAcrossChunksAndPreservesSignature() {
+        val file = File.createTempFile("trim", ".nds")
+        try {
+            val used = 262151
+            val data = ByteArray(used + 2048) { it.toByte() }
+            java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(0x80, used)
+            for (signed in listOf(false, true)) {
+                if (signed) { data[used] = 97; data[used + 1] = 99 }
+                file.writeBytes(data)
+                RomTools.apply(file, RomTools.Fix.TRIM_NDS)
+                assertTrue(data.copyOf(if (signed) used + 136 else used).contentEquals(file.readBytes()))
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun badDsHeaderKeepsOriginalAndRecoveryFile() {
+        val file = File.createTempFile("badtrim", ".nds")
+        val recovery = File(file.parentFile, ".${file.name}.sorted-tmp")
+        try {
+            val data = ByteArray(4096)
+            file.writeBytes(data)
+            for (existing in listOf(false, true)) {
+                if (existing) recovery.writeText("keep")
+                val result = runCatching { RomTools.apply(file, RomTools.Fix.TRIM_NDS) }
+                assertTrue(result.exceptionOrNull() is java.io.IOException)
+                assertTrue(file.readBytes().contentEquals(data))
+                if (existing) assertEquals("keep", recovery.readText()) else assertFalse(recovery.exists())
+            }
+        } finally { file.delete(); recovery.delete() }
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val rom = ByteArray(16384) { (it * 7 + 3).toByte() }
