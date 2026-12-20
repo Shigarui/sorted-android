@@ -25,6 +25,7 @@ object GameDupes {
                 if (k.isDirectory) { if (subfolders && depth < 4) walk(k, depth + 1); continue }
                 if (k.name.lowercase() in cueTracks) continue
                 val ext = k.extension.lowercase()
+                if (ext == "md" && !Console.isGenesisDump(k)) continue
                 if (Console.byExt(ext) != null || ext in Console.ARCHIVE_EXTS || ext in setOf("cue", "iso", "chd", "gdi", "cdi", "rvz", "wbfs", "pbp")) out += k
                 // .bin is shared by Mega Drive, 32X, Atari 2600 and disc tracks: count it only when it's recognised
                 else if (ext == "bin" && runCatching { Console.detect(k) }.getOrNull() != null) out += k

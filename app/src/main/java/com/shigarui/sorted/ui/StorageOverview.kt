@@ -1,6 +1,7 @@
 package com.shigarui.sorted.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,7 +64,7 @@ fun StorageOverview(
     val folders = bookmarks.filter { it.storage == StorageType.SAF }.distinctBy { it.path }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
+            Modifier.safeDrawingPadding().padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
             shape = RoundedCornerShape(20.dp), color = Pal.Sheet, contentColor = Pal.Text,
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {

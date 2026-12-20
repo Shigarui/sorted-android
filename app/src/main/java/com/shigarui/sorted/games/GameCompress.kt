@@ -27,7 +27,7 @@ import java.util.zip.ZipOutputStream
 object GameCompress {
     enum class Format(val ext: String) { ZIP("zip"), SEVEN_Z("7z") }
 
-    data class Job(val main: File, val members: List<File>) {
+    data class Job(val main: File, val members: List<File>, val keepExtension: Boolean = false) {
         val totalBytes: Long get() = members.sumOf { it.length() }
     }
 
@@ -47,7 +47,25 @@ object GameCompress {
         }
     }
 
-    fun targetFor(job: Job, format: Format): File = File(job.main.parentFile, job.main.nameWithoutExtension + "." + format.ext)
+    // A .md extension also belongs to documents. Check for binary data before including a Genesis dump.
+    fun cartridgeJobs(files: List<File>, format: Format): List<Job> {
+        val candidates = files.filter { f ->
+            val ext = f.extension.lowercase()
+            val console = Console.byExt(ext)
+            console != null && !console.isDisc && console != Console.FDS && ext !in Console.DISC_EXTS &&
+                !f.name.startsWith(".") && f.isFile && f.length() > 0 &&
+                (ext != "md" || Console.isGenesisDump(f))
+        }.map { Job(it, listOf(it)) }.sortedBy { it.main.name.lowercase() }
+        val groups = candidates.groupBy { targetFor(it, format).path.lowercase() }
+        return groups.values.flatMap { group ->
+            group.map { job ->
+                // Keep the ROM extension when two systems share the same title.
+                if (group.size == 1) job else job.copy(keepExtension = true)
+            }
+        }.filterNot { targetFor(it, format).exists() }
+    }
+
+    fun targetFor(job: Job, format: Format): File = File(job.main.parentFile, (if (job.keepExtension) job.main.name else job.main.nameWithoutExtension) + "." + format.ext)
 
     /**
      * Compresses one job. [onBytes] gets bytes read so far for this job. Returns the archive. Throws if the
@@ -57,7 +75,7 @@ object GameCompress {
         val target = targetFor(job, format)
         if (target.exists()) throw IOException("${target.name} already exists")
         val tmp = File(target.parentFile, ".${target.name}.sorted-tmp")
-        tmp.delete()
+        if (!tmp.createNewFile()) throw IOException("A temporary archive already exists")
         try {
             val crcs = job.members.associate { it.name to crcOf(it) }
             when (format) {
@@ -66,7 +84,7 @@ object GameCompress {
             }
             if (cancelled()) throw IOException("Cancelled")
             verify(tmp, format, crcs)
-            if (!tmp.renameTo(target)) throw IOException("Could not name ${target.name}")
+            java.nio.file.Files.move(tmp.toPath(), target.toPath())
             return target
         } catch (e: Exception) {
             tmp.delete()

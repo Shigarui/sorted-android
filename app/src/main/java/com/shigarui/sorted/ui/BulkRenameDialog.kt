@@ -79,6 +79,7 @@ internal fun BulkRenameDialog(files: List<File>, close: () -> Unit, changed: () 
         if (confirm) confirm = false else close()
     }
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        FullScreenDialogWindow()
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .background(Pal.Sheet).padding(horizontal = 14.dp, vertical = 6.dp),
@@ -227,7 +228,7 @@ private fun RenameControls(modifier: Modifier, data: BulkRename.Batch, rule: Rul
         }
         OutlinedTextField(
             value = rule.find, onValueChange = ::sample, singleLine = true,
-            label = { Text("Find text or symbols") }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Find text or symbols") }, modifier = Modifier.stickField().fillMaxWidth(),
             trailingIcon = { TextButton(onClick = { clipboard.getText()?.text?.let(::sample) }) { Text("Paste") } },
         )
         val choices = buildList {
@@ -253,7 +254,7 @@ private fun RenameControls(modifier: Modifier, data: BulkRename.Batch, rule: Rul
             }
         }
         OutlinedTextField(rule.replace, { update(rule.copy(replace = it.take(255))) },
-            label = { Text("Replace with · blank removes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            label = { Text("Replace with · blank removes") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
         FlowRow {
             TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
             TextButton(onClick = { copyName = true }) { Text("Copy from name") }
@@ -269,9 +270,9 @@ private fun RenameControls(modifier: Modifier, data: BulkRename.Batch, rule: Rul
             FilterChip(colors = colors, selected = rule.tidy, onClick = { update(rule.copy(tidy = !rule.tidy)) }, label = { Text("Tidy extra spaces") })
             FilterChip(colors = colors, selected = rule.number, onClick = { update(rule.copy(number = !rule.number)) }, label = { Text("Number in list order") })
             OutlinedTextField(rule.prefix, { update(rule.copy(prefix = it.take(255))) }, label = { Text("Add at start") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
+                singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
             OutlinedTextField(rule.suffix, { update(rule.copy(suffix = it.take(255))) }, label = { Text("Add at end") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
+                singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
         }
         Spacer(Modifier.height(8.dp))
     }

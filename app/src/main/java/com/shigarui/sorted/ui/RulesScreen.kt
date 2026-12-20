@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun RulesScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -84,10 +85,9 @@ fun RulesScreen() {
 
         Spacer(Modifier.height(8.dp))
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Rules (${rules.size})") })
             FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Folder Toggles (${folderConfigs.size})") })
-            Spacer(Modifier.weight(1f))
             FrostButton("Dry Run", icon = Icons.Filled.Visibility, enabled = !running && rules.isNotEmpty()) {
                 scope.launch {
                     running = true

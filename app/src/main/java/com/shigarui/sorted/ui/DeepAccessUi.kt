@@ -116,7 +116,7 @@ fun WirelessAdbPairDialog(
                         label = { Text("Pairing Port") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     if (discoveredPort != null) {
                         PillTag("Auto: $discoveredPort", Pal.Mint)
@@ -128,7 +128,7 @@ fun WirelessAdbPairDialog(
                     label = { Text("6-Digit Pairing Code") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 if (errorMsg != null) {
                     Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = Pal.Coral)
@@ -194,7 +194,7 @@ fun SafOverrideTargetDialog(
                     onValueChange = { folderPath = it },
                     label = { Text("Target Android/data or obb path") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
             }
         },

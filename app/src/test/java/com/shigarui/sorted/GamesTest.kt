@@ -237,6 +237,28 @@ game (
         assertEquals("Game (Europe).sfc", g[0].remove.single().name)
     }
 
+    @Test fun cartridgeBatchExcludesDiscsDocumentsAndExistingArchives() {
+        val dir = tmp.newFolder("cartridges")
+        val names = listOf("A.GB", "A.gba", "B.nds", "C.sfc", "D.iso", "E.chd", "F.cue", "F.bin",
+            "G.cdi", "H.gcm", "I.pbp", "J.7z", "K.md", "C.zip", "Z.gen")
+        names.forEach { File(dir, it).writeText("sample") }
+        File(dir, "Sega.md").writeBytes(ByteArray(256) + "SEGA".toByteArray() + ByteArray(252))
+        File(dir, "UTF16.md").writeText("Markdown ".repeat(100), Charsets.UTF_16)
+        File(dir, "Notes.md").writeText(" ".repeat(256) + "SEGA" + " games".repeat(100))
+        val scanned = com.shigarui.sorted.games.GameDupes.gameFiles(dir, false)
+        assertTrue(scanned.any { it.name == "Sega.md" })
+        assertFalse(scanned.any { it.name == "K.md" })
+        val files = dir.listFiles()!!.toList()
+        val zip = GameCompress.Format.ZIP
+        val jobs = GameCompress.cartridgeJobs(files, zip)
+        assertEquals(setOf("A.GB.zip", "A.gba.zip", "B.zip", "Z.zip", "Sega.zip"),
+            jobs.map { GameCompress.targetFor(it, zip).name }.toSet())
+        jobs.forEach { GameCompress.compress(it, zip) }
+        assertTrue(files.all { it.exists() })
+        assertTrue(GameCompress.cartridgeJobs(files, zip).isEmpty())
+        assertEquals("sample", File(dir, "C.zip").readText())
+    }
+
     @Test fun compressZipVerifiesAndNeverOverwrites() {
         val d = tmp.newFolder("gb")
         File(d, "Game.gb").writeBytes(rom)

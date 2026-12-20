@@ -369,7 +369,7 @@ fun ConnectionEditorDialog(
                     }
                 }
                 Text(protocol.hint, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Home server)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text("Name (e.g. Home server)") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
                 if (protocol.isCloud) {
                     CloudSignInSection(
                         protocol = protocol,
@@ -441,7 +441,7 @@ fun ConnectionEditorDialog(
                         placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.stickField().fillMaxWidth(),
                     )
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -450,14 +450,14 @@ fun ConnectionEditorDialog(
                             label = { Text("Server or IP") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.stickField().weight(1f),
                         )
                         OutlinedTextField(
                             port, { port = it.filter(Char::isDigit).take(5) },
                             label = { Text("Port") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(90.dp),
+                            modifier = Modifier.stickField().width(90.dp),
                         )
                     }
                 }
@@ -466,7 +466,7 @@ fun ConnectionEditorDialog(
                         user, { user = it },
                         label = { Text(if (protocol == RemoteProtocol.FTP) "Username (blank = anonymous)" else "Username") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     OutlinedTextField(
                         password, { password = it },
@@ -475,7 +475,7 @@ fun ConnectionEditorDialog(
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                 }
                 if (protocol == RemoteProtocol.SFTP) {
@@ -485,7 +485,7 @@ fun ConnectionEditorDialog(
                         placeholder = { Text(if (keepKey) "leave blank to keep" else "paste -----BEGIN … PRIVATE KEY-----") },
                         minLines = 2,
                         maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.stickField().fillMaxWidth(),
                     )
                     if (privateKey.isNotBlank() || keepKey) {
                         OutlinedTextField(
@@ -493,7 +493,7 @@ fun ConnectionEditorDialog(
                             label = { Text("Key passphrase (if any)") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                     }
                 }
@@ -501,7 +501,7 @@ fun ConnectionEditorDialog(
                     root, { root = it },
                     label = { Text(if (isDav) "Start folder inside that URL" else if (protocol.isCloud) "Start folder (/ = top of your ${protocol.label})" else "Start folder on server") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 if (protocol == RemoteProtocol.FTP || protocol == RemoteProtocol.FTPS) {
                     SwitchLine("Passive mode", "Leave on unless your server says otherwise", passive) { passive = it }
@@ -581,7 +581,7 @@ private fun CloudSignInSection(
             clientId, onClientId,
             label = { Text(if (protocol == RemoteProtocol.DROPBOX) "Dropbox App key" else "Application (client) ID") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.stickField().fillMaxWidth(),
         )
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -613,7 +613,7 @@ private fun CloudSignInSection(
                 dropboxCode, onDropboxCode,
                 label = { Text("Code from Dropbox") },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.stickField().weight(1f),
             )
             TextButton(enabled = !busy && dropboxCode.isNotBlank(), onClick = onDropboxFinish) { Text("Finish") }
         }

@@ -157,6 +157,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        state = settingsScroll(),
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -208,17 +209,17 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                 OutlinedTextField(
                     value = lanUrl,
                     onValueChange = { lanUrl = it },
-                    label = { Text("LAN WebDAV URL (e.g. http://192.168.1.50:5005)") },
+                    label = { Text("LAN WebDAV URL") }, placeholder = { Text("http://192.168.1.50:5005") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = remoteUrl,
                     onValueChange = { remoteUrl = it },
-                    label = { Text("Tailscale / Remote URL (optional)") },
+                    label = { Text("Remote URL") }, placeholder = { Text("Optional Tailscale or remote URL") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,7 +228,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                         onValueChange = { nasUser = it },
                         label = { Text("Username") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     OutlinedTextField(
                         value = nasPass,
@@ -235,7 +236,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                         label = { Text("Password") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -532,19 +533,19 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                             OutlinedTextField(
                                 value = gdriveToken,
                                 onValueChange = { gdriveToken = it },
-                                label = { Text("Manual OAuth Bearer Token (optional)") },
+                                label = { Text("OAuth token") }, placeholder = { Text("Optional") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.stickField().fillMaxWidth(),
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
                             value = gdriveFolderId,
                             onValueChange = { gdriveFolderId = it },
-                            label = { Text("Drive Folder ID (optional, blank = My Drive root)") },
+                            label = { Text("Drive folder ID") }, placeholder = { Text("Leave blank for My Drive root") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -595,19 +596,19 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                             OutlinedTextField(
                                 value = dropboxToken,
                                 onValueChange = { dropboxToken = it },
-                                label = { Text("Manual Dropbox OAuth Access Token (optional)") },
+                                label = { Text("Dropbox token") }, placeholder = { Text("Optional OAuth access token") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.stickField().fillMaxWidth(),
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
                             value = dropboxPath,
                             onValueChange = { dropboxPath = it },
-                            label = { Text("Remote Path (e.g. /Sorted/sorted-rules.md)") },
+                            label = { Text("Remote path") }, placeholder = { Text("/Sorted/sorted-rules.md") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -658,19 +659,19 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                             OutlinedTextField(
                                 value = onedriveToken,
                                 onValueChange = { onedriveToken = it },
-                                label = { Text("Manual Microsoft Graph Bearer Token (optional)") },
+                                label = { Text("Graph token") }, placeholder = { Text("Optional bearer token") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.stickField().fillMaxWidth(),
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
                             value = onedrivePath,
                             onValueChange = { onedrivePath = it },
-                            label = { Text("Remote Path (e.g. /Sorted/sorted-rules.md)") },
+                            label = { Text("Remote path") }, placeholder = { Text("/Sorted/sorted-rules.md") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -715,9 +716,9 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                         OutlinedTextField(
                             value = nasSyncPath,
                             onValueChange = { nasSyncPath = it },
-                            label = { Text("NAS Path (e.g. /Sorted/sorted-rules.md)") },
+                            label = { Text("NAS path") }, placeholder = { Text("/Sorted/sorted-rules.md") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -748,9 +749,9 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                         OutlinedTextField(
                             value = customDavUrl,
                             onValueChange = { customDavUrl = it },
-                            label = { Text("WebDAV Base URL (Nextcloud, Koofr, pCloud…)") },
+                            label = { Text("WebDAV base URL") }, placeholder = { Text("Nextcloud, Koofr, pCloud…") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -759,7 +760,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                                 onValueChange = { customDavUser = it },
                                 label = { Text("Username") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.stickField().weight(1f),
                             )
                             OutlinedTextField(
                                 value = customDavPass,
@@ -767,16 +768,16 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                                 label = { Text("Password") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.stickField().weight(1f),
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
                             value = customDavPath,
                             onValueChange = { customDavPath = it },
-                            label = { Text("Remote Path (e.g. /Sorted/sorted-rules.md)") },
+                            label = { Text("Remote path") }, placeholder = { Text("/Sorted/sorted-rules.md") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.stickField().fillMaxWidth(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

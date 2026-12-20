@@ -77,9 +77,20 @@ enum class Console(
             "sms" to SMS, "gg" to GG, "32x" to S32X, "lynx" to LYNX, "segasaturn" to SATURN, "megacd" to SEGACD,
         )
 
+        // .md is shared with Markdown. Homebrew dumps may not carry the SEGA header.
+        internal fun isGenesisDump(file: File): Boolean {
+            val sample = readAt(file, 0L, 512) ?: return false
+            if (sample[0] == 0xff.toByte() && sample[1] == 0xfe.toByte() ||
+                sample[0] == 0xfe.toByte() && sample[1] == 0xff.toByte()) return false
+            val binary = sample.count { (it.toInt() and 255) in 0..8 } >= 4
+            val header = sample.copyOfRange(256, 260).contentEquals("SEGA".toByteArray())
+            return binary || (header && sample.any { it == 0.toByte() })
+        }
+
         /** Detects the console of a local file: by extension, then by looking at its header for ambiguous types. */
         fun detect(file: File): Console? {
             val ext = file.extension.lowercase()
+            if (ext == "md" && !isGenesisDump(file)) return null
             byExt(ext)?.let { return it }
             return when (ext) {
                 "bin" -> sniffBin(file)

@@ -167,6 +167,7 @@ fun ControllerGuideDialog(onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     val rows = listOf(
         "D-pad / left stick" to "Move inside the list or panel (hold to repeat)",
+        "Right stick in forms" to "Left/right selects the previous/next field. Up/down scrolls.",
         "Right stick ↑ ↓" to "Jump letter by letter, like the A–Z scroller (hold to keep going)",
         "L2" to "Left panel: Places (storage, drives, NAS, bookmarks). L2 again closes it",
         "R2" to "Right panel: Sort & folder tools",

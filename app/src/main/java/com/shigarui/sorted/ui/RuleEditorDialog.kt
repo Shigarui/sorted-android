@@ -152,7 +152,7 @@ fun RuleEditorDialog(
                     onValueChange = { name = it },
                     label = { Text("Rule name") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
 
                 // --- Describe it: plain words fill in the fields below
@@ -162,7 +162,7 @@ fun RuleEditorDialog(
                         value = describe,
                         onValueChange = { describe = it; understood = null },
                         label = { Text("e.g. delete all files but leave folders and subfolders") },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     TextButton(enabled = describe.isNotBlank(), onClick = { applyDescription(describe) }) { Text("Apply") }
                 }
@@ -213,7 +213,7 @@ fun RuleEditorDialog(
                     trailingIcon = {
                         TextButton(onClick = { picking = RuleFolderField.SOURCE }) { Text("Browse") }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 if (bookmarks.isNotEmpty() || (srcType == StorageType.LOCAL && drives.isNotEmpty())) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -269,7 +269,7 @@ fun RuleEditorDialog(
                         null
                     },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 if (matchMode == MatchMode.REGEX || matchMode == MatchMode.NAME_GLOB) {
                     Text(
@@ -295,7 +295,7 @@ fun RuleEditorDialog(
                         onValueChange = { testName = it },
                         label = { Text("Try a file name (or sub/folder/name)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.stickField().fillMaxWidth(),
                     )
                     if (testName.isNotBlank() && regexProblem == null) {
                         val t = testName.trim().trimStart('/')
@@ -340,7 +340,7 @@ fun RuleEditorDialog(
                         label = { Text("Any age") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     FilterChip(selected = !ageInDays, onClick = { ageInDays = false }, label = { Text("Hours") })
                     FilterChip(selected = ageInDays, onClick = { ageInDays = true }, label = { Text("Days") })
@@ -447,7 +447,7 @@ fun RuleEditorDialog(
                     trailingIcon = {
                         TextButton(onClick = { picking = RuleFolderField.DESTINATION }) { Text("Browse") }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.stickField().fillMaxWidth(),
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (action == RuleAction.EXTRACT) {
@@ -518,7 +518,7 @@ fun RuleEditorDialog(
                         label = { Text("Priority (low = first)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.stickField().weight(1f),
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Enabled", style = MaterialTheme.typography.labelSmall)

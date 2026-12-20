@@ -70,7 +70,7 @@ fun SearchBar(pane: PaneState) {
                     }) { Icon(Icons.Filled.Close, "Close search") }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.stickField().fillMaxWidth(),
         )
 
         Row(

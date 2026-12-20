@@ -236,7 +236,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root() {
         val scope = rememberCoroutineScope()
-        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val drawerState = androidx.compose.runtime.key(LocalDensity.current.density, LocalConfiguration.current.orientation) {
+            rememberDrawerState(DrawerValue.Closed)
+        }
         var tabName by rememberSaveable { mutableStateOf(MainTab.FILES.name) }
         val tab = MainTab.entries.firstOrNull { it.name == tabName } ?: MainTab.FILES
         fun setTab(next: MainTab) { tabName = next.name }
@@ -309,9 +311,9 @@ class MainActivity : ComponentActivity() {
         }
         // Handheld controls: who gets controller buttons right now
         val controller = com.shigarui.sorted.ui.Controller
-        controller.filesOwner = tab == MainTab.FILES && !drawerState.isOpen && !showManual
+        val filesActive = tab == MainTab.FILES && !drawerState.isOpen && !showManual
         DisposableEffect(Unit) { onDispose { controller.filesOwner = false; controller.onOtherTab = null } }
-        controller.onOtherTab = handler@{ cmd ->
+        val handleTab: (com.shigarui.sorted.ui.Cmd) -> Boolean = handler@{ cmd ->
             // L2 opens / closes the left panel (Places) from any tab
             if (cmd == com.shigarui.sorted.ui.Cmd.L2 && !showManual) {
                 scope.launch { if (drawerState.isOpen) drawerState.close() else drawerState.open() }
@@ -328,6 +330,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        androidx.compose.runtime.SideEffect {
+            controller.filesOwner = filesActive
+            controller.onOtherTab = handleTab
+        }
         BackHandler(enabled = drawerState.isOpen) {
             scope.launch { drawerState.close() }
         }

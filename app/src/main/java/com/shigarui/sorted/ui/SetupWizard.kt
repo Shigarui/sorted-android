@@ -162,7 +162,7 @@ fun SetupWizard(onClose: () -> Unit, onOpenManual: () -> Unit) {
 
 /** Makes the surrounding dialog window cover the whole display, bars and cutouts included; insets come to Compose. */
 @Composable
-private fun FullScreenDialogWindow() {
+internal fun FullScreenDialogWindow() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     // Once only: changing window attributes re-lays out the window and drops focus, which the controller needs
     LaunchedEffect(window) {
@@ -348,7 +348,7 @@ private fun RetroArchStep() {
                 }
             }
         }
-        OutlinedTextField(chosen, { chosen = it; saved = false }, label = { Text("RetroArch folder") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        OutlinedTextField(chosen, { chosen = it; saved = false }, label = { Text("RetroArch folder") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth().padding(top = 6.dp))
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             AccentButton("Use this folder") { App.prefs.retroArchDir = chosen; saved = true }
             if (saved) Text("  Saved", color = Pal.Mint)

@@ -143,7 +143,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "Read PDF, TXT and Markdown",
-                    "Tap a document or press A in Files. D-pad up/down scrolls. L/R turns pages. X/Y changes zoom or text size. Pan wide PDFs with left/right. In Markdown, Select switches between formatted text and source. Links and images stay offline. B closes the reader. Long-press a local file for Open with… if you prefer another app. Text files are limited to 4 MiB and 100,000 lines. PDFs copied into cache are limited to 128 MiB.",
+                    "Tap a document or press A in Files. D-pad up/down scrolls. L/R turns pages. X/Y changes zoom or text size. Pan wide PDFs with left/right. In Markdown, Select switches between formatted text and source. Press R3 or tap the conversion icon to save a copy. Markdown is first when available. PDF import needs selectable text and Android 15 or later. PDF output is limited to 500 pages. Links and images stay offline. B closes the reader. Long-press a local file for Open with… if you prefer another app. Text files are limited to 4 MiB and 100,000 lines. PDFs copied into cache are limited to 128 MiB.",
                 ),
                 ManualEntry(
                     "Bulk rename · remove text without writing regex",
@@ -405,8 +405,8 @@ object ManualContent {
                     "In Disc tools, move up from the conversion button to choose a preset. Fast is the default. High spends more time compressing each block and omits CD parity only when it can be restored exactly. Maximum also tries LZMA on each block and keeps the smaller result. Allow extra time and battery for Maximum. High and Maximum add their name to the output filename. All presets verify the result and keep the source. Already compressed data may see little change.",
                 ),
                 ManualEntry(
-                    "Compress Each Game",
-                    "One zip (works everywhere) or 7z (smaller) per game, a cue sheet with its tracks in one archive. Each archive is read back and every file's CRC compared before it gets its name; originals go to the trash only if you ask.",
+                    "Compress all cartridges",
+                    "Open Compress all or scan in ROM Fix-ups and choose Compress all. Review the list, choose ZIP or 7z and confirm the count. Each cartridge gets its own verified archive. Disc images, BIN/CUE pairs, existing archives and existing outputs are skipped. Originals are kept unless you enable Trash. Saves stay in place.",
                 ),
                 ManualEntry(
                     "ROM Fix-ups & Header Checks",
@@ -564,7 +564,7 @@ fun ManualScreen(onClose: () -> Unit) {
                 }
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.stickField().fillMaxWidth(),
         )
 
         Spacer(Modifier.height(8.dp))
@@ -593,7 +593,10 @@ fun ManualScreen(onClose: () -> Unit) {
                 body = "Try searching for 'Google Drive', 'Niagara', 'rules', 'Android/data', 'SAF', or 'NAS'.",
             )
         } else {
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            bindFormList(list)
             LazyColumn(
+                state = list,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 84.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

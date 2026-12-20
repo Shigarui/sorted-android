@@ -7,6 +7,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReaderTest {
+    @Test fun conversionPreservesTextAndCode() {
+        assertEquals("Heading\nBold\n# code", exportText("# Heading\n**Bold**\n```\n# code\n```",
+            DocumentKind.MD, DocumentKind.TXT))
+        assertEquals("one  \ntwo", exportText("one\ntwo", DocumentKind.TXT, DocumentKind.MD))
+    }
+
+    @Test fun conversionDoesNotOverwriteAndCleansFailedWrites() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val first = saveConversion(dir, "notes.txt", DocumentKind.MD) { it.writeText("original") }
+            val second = saveConversion(dir, "notes.pdf", DocumentKind.MD) { it.writeText("copy") }
+            assertEquals("notes (1).md", second.name)
+            assertEquals("original", first.readText())
+            assertTrue(runCatching { saveConversion(dir, "bad.txt", DocumentKind.PDF) { error("failed") } }.isFailure)
+            assertEquals(2, dir.listFiles()!!.size)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun formStickHysteresisAndDominantAxis() {
+        assertNull(stickDirection(0.45f, 0.1f, null))
+        assertEquals(FormDirection.NEXT, stickDirection(0.8f, 0.3f, null))
+        assertEquals(FormDirection.PREVIOUS, stickDirection(-0.8f, 0.3f, null))
+        assertEquals(FormDirection.UP, stickDirection(0.2f, -0.7f, null))
+        assertEquals(FormDirection.DOWN, stickDirection(0.1f, 0.45f, FormDirection.DOWN))
+        assertNull(stickDirection(0.1f, 0.1f, FormDirection.DOWN))
+    }
+
     @Test fun onlyDocumentExtensions() {
         assertEquals(DocumentKind.PDF, documentKind("PDF"))
         assertEquals(DocumentKind.TXT, documentKind("txt"))

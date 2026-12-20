@@ -145,7 +145,7 @@ fun ColorPickerDialog(title: String, initial: Color, default: Color, onDismiss: 
                         hex, { t -> hex = t; parseHex(t)?.let { hsva = Hsva.of(it); changed(update = false) } },
                         label = { Text("Hex (#AARRGGBB)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        isError = parseHex(hex) == null, modifier = Modifier.weight(1f),
+                        isError = parseHex(hex) == null, modifier = Modifier.stickField().weight(1f),
                     )
                 }
 

@@ -84,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -351,8 +352,19 @@ fun FilesScreen(
         }
     }
 
-    val hasAllFilesAccess = remember(activePane.refreshNonce) {
-        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true
+    fun hasFileAccess() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    var hasAllFilesAccess by remember { mutableStateOf(hasFileAccess()) }
+    DisposableEffect(ctx) {
+        val lifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && hasAllFilesAccess != hasFileAccess()) {
+                hasAllFilesAccess = hasFileAccess()
+                leftPane.refresh()
+                rightPane.refresh()
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
     }
     val shizukuStatus by ShizukuBridge.status.collectAsState()
     val builtInAdbStatus by BuiltInAdbManager.status.collectAsState()
@@ -1890,6 +1902,7 @@ private fun FilePaneView(
             }
             else -> {
                 val listState = rememberLazyListState()
+                if (isActive && pane.searchActive) bindFormList(listState)
                 val sections = remember(pane.entries, pane.sort, App.prefs.foldersFirst) {
                     if (pane.entries.size >= 6) {
                         AlphabetIndex.build(

@@ -80,7 +80,8 @@ internal fun RuleFolderPicker(
     fun up() { if (current == null) onDismiss() else trail = trail.dropLast(1) }
 
     Dialog(onDismissRequest = ::up, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.widthIn(max = 680.dp).fillMaxWidth(.94f).fillMaxHeight(.92f),
+        FullScreenDialogWindow()
+        Surface(Modifier.safeDrawingPadding().widthIn(max = 680.dp).fillMaxWidth(.94f).fillMaxHeight(.92f),
             shape = MaterialTheme.shapes.large, color = Pal.Sheet) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

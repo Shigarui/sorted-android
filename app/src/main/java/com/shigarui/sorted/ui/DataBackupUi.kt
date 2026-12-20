@@ -163,11 +163,11 @@ private fun RetentionDialog(plan: DataPlan, enabled: Boolean, dismiss: () -> Uni
                     "After a verified manual or scheduled upload, delete old ZIPs from this installation only. ZIPs from earlier versions without a tag and from other devices stay."
                 else
                     "After each successful export, delete older Android/data ZIPs that Sorted saved in Downloads.")
-                OutlinedTextField(input, { input = it }, singleLine = true, isError = !valid,
+                OutlinedTextField(input, { input = it }, modifier = Modifier.stickField(), singleLine = true, isError = !valid,
                     label = { Text("Days to keep (1–3650)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 if (cloud) {
-                    OutlinedTextField(minimum, { minimum = it }, singleLine = true, isError = keep < 1,
+                    OutlinedTextField(minimum, { minimum = it }, modifier = Modifier.stickField(), singleLine = true, isError = keep < 1,
                         label = { Text("Keep at least (1 or more)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text("Keep this many of the newest ZIPs even past the day limit, including the new upload.",
@@ -227,7 +227,7 @@ private fun BackupPicker(
                 }
                 if (message.isNotEmpty()) Text(message)
                 if (entries.isNotEmpty()) {
-                    OutlinedTextField(filter, { filter = it }, singleLine = true, label = { Text("Search") })
+                    OutlinedTextField(filter, { filter = it }, modifier = Modifier.stickField(), singleLine = true, label = { Text("Search") })
                     val visible = entries.filter { it.name.contains(filter, ignoreCase = true) }
                     if (folders) Row {
                         TextButton(onClick = { selected = selected + visible.map { it.name } }) {

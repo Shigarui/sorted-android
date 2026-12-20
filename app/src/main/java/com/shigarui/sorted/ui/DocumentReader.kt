@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +49,8 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
     val pdf = kind == DocumentKind.PDF
     val md = kind == DocumentKind.MD
     val cache = LocalContext.current.cacheDir
+    var converting by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf<String?>(null) }
     var file by remember { mutableStateOf<File?>(null) }
     var lines by remember { mutableStateOf<List<ReaderLine>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -94,7 +98,10 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
                         } else {
                             val bytes = ByteArrayOutputStream()
                             copyDocument(input, bytes, limit) { job.ensureActive() }
-                            lines = readerLines(decodeDocument(bytes.toByteArray()), md)
+                            val decoded = decodeDocument(bytes.toByteArray())
+                            if (md && '\u0000' in decoded) throw IOException("Binary file. Try Game Tools.")
+                            lines = readerLines(decoded, md)
+                            source = decoded
                         }
                     }
                 }
@@ -109,9 +116,15 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
         }
     }
 
+    val ready = error == null && (source != null || file != null)
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(Pal.Sheet).safeDrawingPadding().onPreviewKeyEvent { event ->
+        FullScreenDialogWindow()
+        Column(Modifier.fillMaxSize().background(Pal.Sheet).safeDrawingPadding().padding(bottom = 12.dp).onPreviewKeyEvent { event ->
             val key = event.nativeKeyEvent
+            if (key.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_THUMBR && ready) {
+                if (key.action == android.view.KeyEvent.ACTION_DOWN && key.repeatCount == 0) converting = true
+                return@onPreviewKeyEvent true
+            }
             val cmd = Controller.map(key.keyCode, App.prefs.swapAB, App.prefs.swapXY) ?: return@onPreviewKeyEvent false
             if (key.action == android.view.KeyEvent.ACTION_DOWN) {
                 when (cmd) {
@@ -135,10 +148,14 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
             }
             true
         }.focusRequester(focus).focusable()) {
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            if (converting) ConvertDialog(request, file, source) { converting = false }
+            LaunchedEffect(converting) { if (!converting) focus.requestFocus() }
             Row(Modifier.fillMaxWidth().background(Pal.NavBar), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = close) { Icon(Icons.Default.Close, "Close reader", tint = Pal.Text) }
                 Text(entry.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Pal.Text)
+                IconButton(onClick = { converting = true }, enabled = ready) {
+                    Icon(Icons.Default.SwapHoriz, "Convert copy (R3)", tint = Pal.BlueLight)
+                }
                 if (md) TextButton(onClick = { raw = !raw }) { Text(if (raw) "Preview" else "Source", color = Pal.BlueLight) }
                 IconButton(onClick = { zoom(-1) }) { Icon(Icons.Default.Remove, "Zoom out", tint = Pal.Text) }
                 Text(if (pdf) "$size%" else "$size sp", color = Pal.Silver)
@@ -160,15 +177,15 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Pal.NavBar).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("D-pad scroll   ·   L/R page   ·   X/Y size" + if (md) "   ·   Select view" else "",
+                Text("R3 convert · D-pad scroll · L/R page · X/Y size" + if (md) "   ·   Select view" else "",
                     Modifier.weight(1f), color = Pal.Silver, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { turn(-1) }, enabled = !pdf || page > 0) {
-                    Icon(Icons.Default.KeyboardArrowLeft, "Previous page")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
                 }
                 Text(if (pdf) { if (count == 0) "PDF" else "${page + 1} / $count" }
                     else "${list.firstVisibleItemIndex + 1} / ${lines?.size ?: 0}", color = Pal.Text)
                 IconButton(onClick = { turn(1) }, enabled = !pdf || page + 1 < count) {
-                    Icon(Icons.Default.KeyboardArrowRight, "Next page")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page")
                 }
             }
         }

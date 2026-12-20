@@ -3,6 +3,10 @@ package com.shigarui.sorted.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,7 +95,7 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
     SORT("Sort into console folders", "Make a rule that files games into snes/, psx/, gba/… folders.", Icons.AutoMirrored.Filled.DriveFileMove),
     DUPES("Duplicates & one version per game", "Find copies, and keep one version of each game by your regions.", Icons.Filled.ContentCopy),
     DISC("Disc tools · CHD", "Convert ISO or BIN/CUE to CHD, or verify and extract a CHD.", Icons.Filled.Album),
-    COMPRESS("Compress each game", "One zip or 7z per game, checked after writing.", Icons.Filled.Archive),
+    COMPRESS("Compress all", "One verified ZIP or 7z per cartridge. Disc images are skipped.", Icons.Filled.Archive),
     FIXUPS("ROM fix-ups & header checks", "N64 → .z64, .smd → .md, copier headers, DS trim, header checksums.", Icons.Filled.Build),
     RA("RetroAchievements check", "Does your version of each game have achievements?", Icons.Filled.EmojiEvents),
     REPORT("Collection report", "A searchable page of the games in this folder's console folders.", Icons.Filled.TableChart),
@@ -103,8 +108,9 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        FullScreenDialogWindow()
         Column(
-            Modifier.fillMaxSize().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(14.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -122,13 +128,15 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
                     ToolList(lastTool, focus) { lastTool = it; tool = it }
                 }
                 GameTool.RENAME -> RenameTool(dir)
-                GameTool.SORT -> SortTool(folder, onDone = onDismiss)
+                GameTool.SORT -> Column(Modifier.imePadding().verticalScroll(rememberScrollState())) {
+                    SortTool(folder, onDone = onDismiss)
+                }
                 GameTool.DUPES -> DupesTool(dir)
                 GameTool.DISC -> DiscPicker(dir, onDisc)
                 GameTool.COMPRESS -> CompressTool(dir)
                 GameTool.FIXUPS -> FixupsTool(dir)
                 GameTool.RA -> RaTool(dir)
-                GameTool.REPORT -> ReportTool(dir)
+                GameTool.REPORT -> Column(Modifier.verticalScroll(rememberScrollState())) { ReportTool(dir) }
             }
         }
     }
@@ -267,8 +275,8 @@ private fun SortTool(folder: String, onDone: () -> Unit) {
     var dest by remember { mutableStateOf(folder) }
     var instant by remember { mutableStateOf(true) }
     Text("Makes a \"Sort games\" rule: games landing in this folder go to <destination>/<console>, e.g. ROMs/snes, ROMs/psx. A .cue moves with its tracks; files that aren't games stay where they are. You can edit or turn it off on the Rules screen.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
-    androidx.compose.material3.OutlinedTextField(dest, { dest = it }, label = { Text("Destination (console folders go inside)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    androidx.compose.material3.OutlinedTextField(dest, { dest = it }, label = { Text("Destination folder") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth().padding(top = 8.dp))
+    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AssistChipLike("This folder") { dest = folder }
         AssistChipLike("Phone: ROMs") { dest = "${LocalStorage.defaultRoot()}/ROMs" }
         // Handhelds usually keep their games on the SD card: one shortcut per drive that is plugged in.
@@ -403,50 +411,85 @@ private fun DupesTool(dir: File) {
 // ---------------------------------------------------------------- 4. Compress
 
 @Composable
-private fun CompressTool(dir: File) {
+private fun CompressTool(dir: File, scan: List<File>? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val run = remember { Run() }
     var format by remember { mutableStateOf(GameCompress.Format.ZIP) }
     var removeOriginals by remember { mutableStateOf(false) }
-    val jobs = remember(dir, run.busy) { GameCompress.plan(dir) }
-
-    Text("${jobs.size} game(s) here aren't in an archive yet. ZIP works in every emulator; 7z is smaller but some cores can't open it.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-        GameCompress.Format.entries.forEach { f -> FilterChip(selected = format == f, onClick = { format = f }, label = { Text(f.ext) }) }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Move originals to the trash after the check", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        Switch(checked = removeOriginals, onCheckedChange = { removeOriginals = it })
-    }
-    Row(Modifier.padding(vertical = 8.dp)) {
-        AccentButton("Compress ${jobs.size}", enabled = !run.busy && jobs.isNotEmpty()) {
-            run.job = scope.launch {
-                var ok = 0; val failed = ArrayList<String>()
-                val total = jobs.sumOf { it.totalBytes }.coerceAtLeast(1)
-                var before = 0L
-                for (j in jobs) {
-                    if (!isActive) break
-                    run.label = j.main.name
-                    val r = runCatching {
-                        withContext(Dispatchers.IO) { GameCompress.compress(j, format, { b -> run.progress = (before + b) / total.toFloat() }, { run.cancelled() }) }
-                    }
-                    before += j.totalBytes
-                    r.onSuccess { out ->
-                        ok++
-                        App.fileIndex.touch(out.absolutePath)
-                        if (removeOriginals) trashFiles(listOf(j.main))
-                    }.onFailure { failed += "${j.main.name}: ${it.message}"; AppLog.w("GameCompress", "${j.main.name}: ${it.message}") }
-                }
-                toast(ctx, "Compressed $ok" + if (failed.isNotEmpty()) ", ${failed.size} failed (see activity log)" else "")
-                refreshPanes()
-            }
+    var revision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var report by remember { mutableStateOf("") }
+    val pending by produceState<List<GameCompress.Job>?>(null, dir, format, revision, scan) {
+        value = null
+        val selected = format
+        value = withContext(Dispatchers.IO) {
+            GameCompress.cartridgeJobs(scan ?: dir.listFiles()?.toList().orEmpty(), selected)
         }
     }
-    RunBar(run)
-    LazyColumn { items(jobs, key = { it.main.absolutePath }) { j ->
-        Text("${j.main.name}${if (j.members.size > 1) " (+${j.members.size - 1})" else ""} · ${FilePaths.humanSize(j.totalBytes)}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    } }
+    val jobs = pending
+    if (jobs == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item {
+            Text("One archive per cartridge. Skips discs, archives and existing outputs.", color = Pal.Silver)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GameCompress.Format.entries.forEach { f ->
+                    FilterChip(selected = format == f, enabled = !run.busy, onClick = { format = f; report = "" },
+                        label = { Text(f.ext.uppercase()) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Trash verified originals (keep saves)", modifier = Modifier.weight(1f))
+                Switch(checked = removeOriginals, enabled = !run.busy, onCheckedChange = { removeOriginals = it })
+            }
+            AccentButton("Compress all (${jobs.size})", enabled = !run.busy && jobs.isNotEmpty()) {
+                val selected = format
+                val trash = removeOriginals
+                report = ""
+                run.job = scope.launch {
+                    var ok = 0
+                    var failed = 0
+                    val total = jobs.sumOf { it.totalBytes }.coerceAtLeast(1)
+                    var before = 0L
+                    try {
+                        for ((index, j) in jobs.withIndex()) {
+                            if (!isActive) break
+                            run.label = "${index + 1}/${jobs.size}  ${j.main.name}"
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    val out = GameCompress.compress(j, selected,
+                                        { b -> run.progress = (before + b) / total.toFloat() }, { run.cancelled() })
+                                    App.fileIndex.touch(out.absolutePath)
+                                    if (trash && isActive) {
+                                        val path = j.main.absolutePath
+                                        App.storage.trashFor(path)?.moveToTrash(path)
+                                            ?: throw java.io.IOException("Archive verified, original kept (no trash)")
+                                    }
+                                }
+                                ok++
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) {
+                                failed++
+                                AppLog.w("GameCompress", "${j.main.name}: ${e.message}")
+                            }
+                            before += j.totalBytes
+                        }
+                    } finally {
+                        report = (if (!isActive) "Stopped. " else "") + "Completed $ok" +
+                            if (failed > 0) ", $failed errors (see Activity)" else ""
+                        toast(ctx, report)
+                        revision++
+                        refreshPanes()
+                    }
+                }
+            }
+            RunBar(run)
+            if (report.isNotEmpty()) Text(report, color = Pal.Silver)
+        }
+        items(jobs, key = { it.main.absolutePath }) { j ->
+            Text("${j.main.name} · ${FilePaths.humanSize(j.totalBytes)}", style = MaterialTheme.typography.bodySmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 5. Fix-ups
@@ -458,11 +501,20 @@ private fun FixupsTool(dir: File) {
     val run = remember { Run() }
     var rows by remember { mutableStateOf<List<Triple<File, List<RomTools.Fix>, RomTools.Check?>>?>(null) }
 
-    Text("Each fix writes a new file, reads it back, then replaces the original (which goes to the trash). Header checks don't change anything.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+    if (rows == null) Text("Scan checks headers without changing files. Fix-ups replace the original after verification.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+    var scanned by remember { mutableStateOf<List<File>?>(null) }
+    var compress by remember { mutableStateOf(false) }
+    if (compress) {
+        androidx.activity.compose.BackHandler { compress = false }
+        TextButton(onClick = { compress = false }) { Text("Back to scan") }
+        CompressTool(dir, scanned)
+        return
+    }
     fun scan() {
         run.job = scope.launch {
             rows = withContext(Dispatchers.IO) {
                 val files = GameDupes.gameFiles(dir, false).filter { it.extension.lowercase() !in setOf("zip", "7z") }
+                scanned = files
                 files.mapIndexed { i, f ->
                     run.progress = i / files.size.coerceAtLeast(1).toFloat(); run.label = f.name
                     Triple(f, RomTools.applicable(f), runCatching { RomTools.checkHeader(f) }.getOrNull())
@@ -472,6 +524,7 @@ private fun FixupsTool(dir: File) {
     }
     Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AccentButton("Scan", enabled = !run.busy) { scan() }
+        if (scanned != null) TextButton(enabled = !run.busy, onClick = { compress = true }) { Text("Compress all…") }
     }
     RunBar(run)
     val list = rows ?: return
@@ -624,15 +677,15 @@ fun GamesSettingsCard() {
             Text("  Games", style = MaterialTheme.typography.titleMedium)
         }
         Text("Press Select or R2 → Game Tools, or use the + button in any folder on the phone, an SD card or a USB drive.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver, modifier = Modifier.padding(top = 4.dp))
-        androidx.compose.material3.OutlinedTextField(regions, { regions = it }, label = { Text("Preferred regions, best first") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-        androidx.compose.material3.OutlinedTextField(raDir, { raDir = it }, label = { Text("RetroArch folder (saves/states renamed with games)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        androidx.compose.material3.OutlinedTextField(raUser, { raUser = it }, label = { Text("RetroAchievements username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        androidx.compose.material3.OutlinedTextField(regions, { regions = it }, label = { Text("Preferred regions, best first") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth().padding(top = 6.dp))
+        androidx.compose.material3.OutlinedTextField(raDir, { raDir = it }, label = { Text("RetroArch folder (saves/states renamed with games)") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
+        androidx.compose.material3.OutlinedTextField(raUser, { raUser = it }, label = { Text("RetroAchievements username") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth())
         androidx.compose.material3.OutlinedTextField(
             raKey, { raKey = it },
             label = { Text(if (hasKey) "Web API key (saved; type to replace)" else "RetroAchievements web API key") },
             singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.stickField().fillMaxWidth(),
         )
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AccentButton("Save") {
