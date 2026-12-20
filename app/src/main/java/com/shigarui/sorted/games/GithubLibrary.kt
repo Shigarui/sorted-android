@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 internal object GithubLibrary {
     data class Project(val id: String, val owned: Boolean, val starred: Boolean, val fork: Boolean,
-                       val archived: Boolean, val android: Boolean)
+                       val archived: Boolean, val android: Boolean, val gaming: Set<String>)
 
     fun username(raw: String): String? = raw.trim().removePrefix("@")
         .takeIf { it.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")) && "--" !in it }
@@ -43,8 +43,9 @@ internal object GithubLibrary {
                         val android = "android" in id || row.optString("description").contains("android",true) ||
                             row.optJSONArray("topics")?.toString()?.contains("android",true) == true
                         val old = projects[id]
+                        val gaming = GamingHints.labels(id,row.optString("description"),row.optJSONArray("topics")?.toString().orEmpty())
                         projects[id] = Project(id,owned || old?.owned == true,!owned || old?.starred == true,
-                            row.optBoolean("fork"),row.optBoolean("archived"),android || old?.android == true)
+                            row.optBoolean("fork"),row.optBoolean("archived"),android || old?.android == true, gaming + old?.gaming.orEmpty())
                     }
                     response.header("Link").orEmpty().contains("rel=\"next\"")
                 }

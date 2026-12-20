@@ -29,6 +29,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
     var search by remember { mutableStateOf("") }
     var source by remember { mutableIntStateOf(0) }
     var android by remember { mutableStateOf(false) }
+    var gaming by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     val room = (AppFeeds.LIMIT - watches.size).coerceAtLeast(0)
     WatchPanel("GitHub · Public projects", close) {
@@ -73,20 +74,21 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
             }
             val visible = rows.filter {
                 (source == 0 || (source == 1 && it.owned) || (source == 2 && it.starred)) &&
-                    (!android || it.android) && (!checked || it.id in selected) && it.id.contains(search.trim(),true)
+                    (!android || it.android) && (!gaming || it.gaming.isNotEmpty()) && (!checked || it.id in selected) && (it.id.contains(search.trim(),true) || it.gaming.any { label -> label.contains(search.trim(),true) })
             }
             LazyColumn {
                 item {
                     OutlinedTextField(search,{ search = it },singleLine = true,modifier = Modifier.fillMaxWidth().stickField(),
-                        label = { Text("Search owner or project") })
+                        label = { Text("Search project, owner or gaming label") })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("All","Owned","Starred").forEachIndexed { i, label ->
                             FilterChip(source == i,{ source = i },label = { Text(label) })
                         }
+                        FilterChip(gaming,{ gaming = !gaming },label = { Text("Retro gaming") })
                         FilterChip(android,{ android = !android },label = { Text("Android hints") })
                         FilterChip(checked,{ checked = !checked },label = { Text("Selected") })
                     }
-                    Text("${visible.size} projects · Android hints use descriptions and topics. APK availability is checked later.",color = Pal.Silver)
+                    Text("${visible.size} projects · Combine Retro gaming and Android hints to narrow results. Compatibility is unverified.",color = Pal.Silver)
                 }
                 items(visible,key = { it.id }) { row ->
                     val watched = WatchImport.slot(row.id,AppFeeds.Channel.Stable,watches) == null
@@ -98,7 +100,8 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                         Checkbox(picked || watched,null,enabled = enabled)
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(row.id,color = Pal.Text)
-                            Text(listOfNotNull(if (row.owned) "Owned" else null,if (row.starred) "Starred" else null,
+                            if (row.gaming.isNotEmpty()) Text(row.gaming.joinToString(" · "),color = Pal.Gold)
+                            Text(listOfNotNull(if (row.android) "Android hint" else null,if (row.owned) "Owned" else null,if (row.starred) "Starred" else null,
                                 if (row.fork) "Fork" else null,if (row.archived) "Archived" else null,
                                 if (watched) "Already watched" else null).joinToString(" · "),color = Pal.Silver)
                         }

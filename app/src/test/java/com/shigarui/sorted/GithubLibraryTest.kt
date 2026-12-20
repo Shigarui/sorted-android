@@ -8,6 +8,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GithubLibraryTest {
+    @Test fun gamingCategories() {
+        assertEquals(setOf("Emulation"),GamingHints.labels("a/AzaharPlus-Shig","",""))
+        assertEquals(setOf("Ports & recompilations"),GamingHints.labels("a/ff9-recomp-android","",""))
+        assertEquals(setOf("Handheld tools","Controllers","GPU drivers"),GamingHints.labels("a/OdinTools","gamepad","adreno"))
+        assertEquals(setOf("Frontends","ROMs & saves"),GamingHints.labels("a/app","Game launcher","rom-manager"))
+        assertEquals(setOf("PC games on Android"),GamingHints.labels("a/Winlator","",""))
+        assertTrue(GamingHints.labels("retroarch/android","Terminal emulator and Android ROM","").isEmpty())
+    }
+
     @Test fun validate() {
         assertEquals("abc-3",GithubLibrary.username(" @abc-3 "))
         for (s in listOf("x/y","a?b","-a","a--b","", "a".repeat(40))) assertNull(GithubLibrary.username(s))
