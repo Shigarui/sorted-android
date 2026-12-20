@@ -37,6 +37,7 @@ import java.util.Locale
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.shigarui.sorted.games.AppFeeds.cacheDir = java.io.File(cacheDir, "github-pages")
         instance = this
         // Register Conscrypt first so TLS 1.3 + RFC 5705 keying-material export works for Wireless ADB pairing
         runCatching {

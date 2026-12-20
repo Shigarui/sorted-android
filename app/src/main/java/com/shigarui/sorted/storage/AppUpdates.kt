@@ -51,9 +51,11 @@ internal object AppUpdates {
         "rafaelvcaetano/melonds-android" to listOf("me.magnum.melonds"),
         "skylersaleh/skyemu" to listOf("com.sky.SkyEmu")
     )
-    fun matchInstalled(ctx: Context, id: String): Identity? {
+    fun matchInstalled(ctx: Context, id: String, release: AppFeeds.Release?): Identity? {
         expected(ctx,id)?.let { return installed(ctx,it) }
-        val hint = WatchChecks.prefs(ctx).getString("manifestPkg:$id",null)
+        val prefs = WatchChecks.prefs(ctx)
+        val hint = if (release != null && WatchChecks.validHint(prefs,id,release))
+            prefs.getString("manifestPkg:$id",null) else null
         val options = packages[WatchImport.source(id)]
         if (hint != null && (options == null || hint in options)) installed(ctx,hint)?.let { return it }
         return options?.firstNotNullOfOrNull { installed(ctx,it) }
@@ -66,9 +68,7 @@ internal object AppUpdates {
             val info = ctx.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
             val certs = info.signingInfo?.apkContentsSigners.orEmpty()
             Identity(pkg, info.longVersionCode, info.versionName.orEmpty(),
-                certs.map { fingerprint(it.toByteArray()) }.sorted().joinToString(", "),
-                if (certs.size == 1) info.signingInfo?.signingCertificateHistory.orEmpty()
-                    .map { fingerprint(it.toByteArray()) }.toSet() else emptySet())
+                certs.map { fingerprint(it.toByteArray()) }.sorted().joinToString(", "))
         } catch (_: PackageManager.NameNotFoundException) { null }
     }
 

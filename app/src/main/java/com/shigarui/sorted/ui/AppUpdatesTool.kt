@@ -83,7 +83,7 @@ internal fun AppUpdatesTool() {
             if (WatchChecks.blocked(prefs, id, UpdateBatch.key(release)) != null) return@mapNotNull null
             if (id in errors || release.files.isEmpty() || staged[id]?.ready != null ||
                 transfers.any { it.title == "App update · $id" }) return@mapNotNull null
-            val current = AppUpdates.matchInstalled(ctx,id)
+            val current = AppUpdates.matchInstalled(ctx,id,release)
             val preference = prefs.getString(variantKey(id), null)
             val matched = WatchTools.matched(release, preference)
             val proposed = if (preference != null && matched == null) null else UpdateBatch.choose(release, abis, matched)
@@ -292,7 +292,7 @@ internal fun AppUpdatesTool() {
                 Text("Check sources, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)
                 if (repos.isEmpty()) TextButton(onClick = { save(listOf("shigarui/sorted-android")) }) { Text("Track Sorted") }
             }
-            items(repos.filter { !readyOnly || staged[it]?.ready != null }, key = { it }) { id ->
+            items(repos.filter { !readyOnly || staged[it]?.ready != null }, key = { com.shigarui.sorted.data.WatchStore.rowKey(it,channel(it)) }) { id ->
                 var expanded by remember { mutableStateOf(false) }
                 var removing by remember { mutableStateOf(false) }
                 val release = results[id]
@@ -301,7 +301,7 @@ internal fun AppUpdatesTool() {
                 val stagedResult = staged[id]
                 val ready = stagedResult?.ready
                 val current = remember(id, ready, refresh, release) {
-                if (ready != null) AppUpdates.installed(ctx, ready.identity.pkg) else AppUpdates.matchInstalled(ctx,id)
+                if (ready != null) AppUpdates.installed(ctx, ready.identity.pkg) else AppUpdates.matchInstalled(ctx,id,release)
                 }
                 val backupOn = remember(id, profileRefresh) {
                     val p = BeforeUpdate.prefs(ctx)
@@ -320,7 +320,7 @@ internal fun AppUpdatesTool() {
             if (release != null) {
                 val wait = WatchChecks.age(prefs,id,release)
                 if (wait > 0) Text("Age hold · " + ((wait+3599999)/3600000) + "h remaining", color = Pal.Gold)
-                if (prefs.getString("manifestKey:$id",null) == releaseKey)
+                if (release != null && WatchChecks.validHint(prefs,id,release))
                     Text("APK metadata (unverified) · " + prefs.getString("manifestPkg:$id","") + " · " +
                         prefs.getString("manifestName:$id","") + " (" + prefs.getLong("manifestCode:$id",0) + ")", color = Pal.Silver)
             }
@@ -435,10 +435,12 @@ internal fun AppUpdatesTool() {
                         FlowRow {
                             if (asset != null) TextButton(enabled = !locked, onClick = {
                                 saved = WatchTools.pattern(asset.name, release.tag)
-                                prefs.edit().putString(key, saved).apply()
+                                WatchChecks.clearHint(prefs.edit(),id).putString(key, saved).apply()
+                                refresh++
                             }) { Text("Remember variant") }
                             if (saved != null) TextButton(enabled = !locked, onClick = {
-                                prefs.edit().remove(key).apply()
+                                WatchChecks.clearHint(prefs.edit(),id).remove(key).apply()
+                                refresh++
                                 saved = null
                             }) { Text("Forget variant") }
                         }

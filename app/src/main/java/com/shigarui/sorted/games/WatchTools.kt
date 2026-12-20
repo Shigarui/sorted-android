@@ -7,6 +7,9 @@ import org.json.JSONObject
 import java.time.Instant
 
 internal object WatchTools {
+    fun matchesFlag(flags: Collection<String>, label: String) =
+        flags.any { it == label || it.startsWith("$label (") }
+
     data class Emulator(val name: String, val system: String, val id: String)
     val directory = listOf(
         Emulator("Dolphin", "GameCube · Wii", ReleaseSources.DOLPHIN),

@@ -115,7 +115,7 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
     var running by remember { mutableStateOf(false) }
     val now = remember { System.currentTimeMillis() }
     val installed = remember(ids) { ids.associateWith { id ->
-        AppUpdates.matchInstalled(ctx,id)
+        AppUpdates.matchInstalled(ctx,id,results[id])
     } }
     var filter by remember { mutableStateOf<String?>(null) }
     val flags = ids.associateWith { id ->
@@ -127,8 +127,8 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
                 Column {
-                    for (label in listOf("Newer release", "Check failed", "Archived project", "Release over a year old")) {
-                        val count = flags.values.count { label in it }
+                    for (label in listOf("Newer release", "Check failed", "Archived project", "Release over a year old", "Repeated check failures", "Newer releases filtered out")) {
+                        val count = flags.values.count { WatchTools.matchesFlag(it,label) }
                         FilterChip(filter == label, { filter = if (filter == label) null else label },
                             label = { Text("$label · $count") }, enabled = count > 0 || filter == label)
                     }
@@ -162,7 +162,7 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
                 }) { Text("Check project archive status") }
                 Text(status, color = Pal.Silver)
             }
-            items(ids.filter { id -> filter?.let { it in flags.getValue(id) } ?: true }.sortedBy { flags.getValue(it).first() }, key = { it }) { id ->
+            items(ids.filter { id -> filter?.let { WatchTools.matchesFlag(flags.getValue(id),it) } ?: true }.sortedBy { flags.getValue(it).first() }, key = { it }) { id ->
                 HorizontalDivider()
                 TextButton(onClick = { open(id) }) { Text(WatchImport.label(id, WatchChecks.channel(prefs, id))) }
                 WatchChecks.blocked(prefs, id, results[id]?.let { com.shigarui.sorted.games.UpdateBatch.key(it) })

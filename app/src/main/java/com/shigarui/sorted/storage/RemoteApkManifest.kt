@@ -87,8 +87,19 @@ internal object RemoteApkManifest {
             8 -> {
                 val inflater = Inflater(true)
                 try {
-                    inflater.setInput(local,start,compressed)
-                    ByteArray(size).also { require(inflater.inflate(it)==size && inflater.finished()) }
+                    // Raw DEFLATE needs a trailing byte on some Android runtimes.
+                    val input = ByteArray(compressed + 1)
+                    local.copyInto(input, 0, start, start + compressed)
+                    inflater.setInput(input)
+                    val output = ByteArray(size)
+                    var offset = 0
+                    while (offset < size) {
+                        val n = inflater.inflate(output, offset, size - offset)
+                        require(n > 0)
+                        offset += n
+                    }
+                    require(inflater.finished() || (inflater.inflate(ByteArray(1)) == 0 && inflater.finished()))
+                    output
                 } finally { inflater.end() }
             }
             else -> error("Unsupported compression")

@@ -86,18 +86,59 @@ internal object AppFeeds {
     private val pages = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Page>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
     })
+    @Volatile internal var cacheDir: java.io.File? = null
+
+    // Disk entries always require server revalidation, including after process death.
+    private fun diskFile(key: String): java.io.File? {
+        val dir = cacheDir ?: return null
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        return java.io.File(dir, java.math.BigInteger(1, hash).toString(16) + ".gz")
+    }
+
+    private fun load(key: String): Page? = runCatching {
+        val file = diskFile(key)?.takeIf { it.isFile } ?: return null
+        java.io.DataInputStream(java.util.zip.GZIPInputStream(file.inputStream())).use {
+            val tag = it.readUTF()
+            Page(readBounded(it), tag, 0)
+        }
+    }.getOrNull()
+
+    @Synchronized private fun persist(key: String, page: Page) {
+        val file = diskFile(key) ?: return
+        runCatching {
+            if (page.etag == null) { file.delete(); return }
+            val dir = requireNotNull(file.parentFile)
+            dir.mkdirs()
+            val temp = java.io.File.createTempFile("page", ".tmp", dir)
+            try {
+                java.io.DataOutputStream(java.util.zip.GZIPOutputStream(temp.outputStream())).use {
+                    it.writeUTF(page.etag)
+                    it.write(page.raw.toByteArray())
+                }
+                check(temp.renameTo(file))
+            } finally { temp.delete() }
+            var bytes = 0L
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEachIndexed { i, f ->
+                bytes += f.length()
+                if (i >= LIMIT * 2 || bytes > 32L * 1024 * 1024) f.delete()
+            }
+        }
+    }
+
     private val locks = Array(16) { kotlinx.coroutines.sync.Mutex() }
     internal fun rateMessage(reset: Long?, now: Long = System.currentTimeMillis()/1000): String {
         val minutes = reset?.takeIf { it > now }?.let { (it-now+59)/60 }
         return if (minutes == null) "GitHub access limited. Try again later." else "GitHub access limited. Retry in $minutes min."
     }
-    internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, now: () -> Long = System::nanoTime): String {
+    internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, stable: Boolean = false, now: () -> Long = System::nanoTime): String {
         val mutex = locks[id.hashCode() and 15]
         mutex.lock()
         try {
-            val cached = pages[id]
-            if (cached != null && now() - cached.time < 15_000_000_000L) return cached.raw
-            val request = Request.Builder().url("https://api.github.com/repos/$id/releases?per_page=20")
+            val path = if (stable) "$id/releases/latest" else "$id/releases?per_page=20"
+            val memory = pages[path]
+            if (memory != null && now() - memory.time in 0L until 15_000_000_000L) return memory.raw
+            val cached = memory ?: load(path)
+            val request = Request.Builder().url("https://api.github.com/repos/$path")
                 .header("User-Agent", ReleaseSources.UA)
                 .apply { cached?.etag?.let { header("If-None-Match", it) } }.build()
             return client.newCall(request).executeCancellable().use { response ->
@@ -109,7 +150,8 @@ internal object AppFeeds {
                     in 300..399 -> throw CheckError("Repository moved. Review its address.")
                     else -> throw CheckError("GitHub returned HTTP " + response.code)
                 }
-                pages[id] = page
+                pages[path] = page
+                if (response.code == 200) persist(path, page)
                 page.raw
             }
         } finally { mutex.unlock() }
@@ -118,6 +160,16 @@ internal object AppFeeds {
     suspend fun latest(id: String, channel: Channel = Channel.Stable, accept: (String) -> Boolean = { true }): Release {
         require(repo(id) == id)
         if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel, accept)
-        return parse(page(id), channel, accept = accept)
+        return github(id, channel, http, accept)
+    }
+
+    internal suspend fun github(id: String, channel: Channel, client: okhttp3.Call.Factory, accept: (String) -> Boolean): Release {
+        val recent = page(id, client)
+        return try {
+            parse(recent, channel, accept = accept)
+        } catch (e: CheckError) {
+            if (channel != Channel.Stable || e.stop) throw e
+            parse(page(id, client, stable = true), Channel.Stable, accept = accept)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.shigarui.sorted.ui
 
+import kotlinx.coroutines.flow.update
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -53,7 +54,7 @@ internal fun CheckSettings(refresh: Int) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (days in listOf(0,1,3,7)) FilterChip(age == days, {
                 p.edit().putInt("minAgeDays",days).apply()
-                WatchChecks.revision.value++
+                WatchChecks.revision.update { it + 1 }
             }, label = { Text(if (days==0) "Off" else "$days d") })
         }
         if (hours > 0) {

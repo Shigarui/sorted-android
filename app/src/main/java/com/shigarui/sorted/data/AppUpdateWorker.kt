@@ -66,13 +66,34 @@ internal object WatchChecks {
             .putInt("failCount:$id",WatchTools.failureCount(p.getInt("failCount:$id",0),limited)).apply()
     }
 
+    private val manifestFields = listOf("manifestPkg","manifestCode","manifestKey","manifestName","manifestAsset","manifestRetry")
+    internal fun clearHint(edit: SharedPreferences.Editor, id: String): SharedPreferences.Editor {
+        manifestFields.forEach { edit.remove("$it:$id") }
+        return edit
+    }
+
+    internal fun selected(r: AppFeeds.Release, variant: String?, abis: List<String>): AppFeeds.Asset? {
+        val choice = variant?.let { WatchTools.matched(r,it) ?: return null }
+        return UpdateBatch.choose(r, abis, choice)
+    }
+
+    fun validHint(p: SharedPreferences, id: String, release: AppFeeds.Release): Boolean {
+        val variant = p.getString("variant:${channel(p,id)}:$id",null)
+        val asset = selected(release, variant, android.os.Build.SUPPORTED_ABIS.toList()) ?: return false
+        return p.contains("manifestPkg:$id") && p.getString("manifestKey:$id",null) == UpdateBatch.key(release) &&
+            p.getString("manifestAsset:$id",null) == asset.name
+    }
+
+    internal fun reusable(asset: String?, saved: String?, key: String, stored: String?, positive: Boolean, retry: Long, now: Long) =
+        asset != null && saved == asset && key == stored && (positive || retry - now in 1L..86400000L)
+
     fun compare(p: SharedPreferences, id: String, release: AppFeeds.Release, current: com.shigarui.sorted.games.UpdatePolicy.Identity?): Int? {
         if (current == null) return null
         if (release.files.size == 1 && p.getString("codeKey:$id", null) == UpdateBatch.key(release) &&
             p.getString("codeAsset:$id", null) == release.files.single().name && p.contains("code:$id"))
             return p.getLong("code:$id", 0L).compareTo(current.code)
         if (p.getString("manifestPkg:$id",null) == current.pkg &&
-            p.getString("manifestKey:$id",null) == UpdateBatch.key(release))
+            validHint(p,id,release))
             return p.getLong("manifestCode:$id",0).compareTo(current.code)
         return VersionRules.compare(release.tag, current.version)
     }
@@ -81,7 +102,7 @@ internal object WatchChecks {
         p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
 
     fun forget(p: SharedPreferences, id: String) {
-        p.edit().remove("latestKey:$id").remove("skippedNewer:$id").remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
+        clearHint(p.edit(),id).remove("failCount:$id").remove("latestKey:$id").remove("skippedNewer:$id").remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
     }
 
     suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
@@ -93,9 +114,10 @@ internal object WatchChecks {
             }
             val key = UpdateBatch.key(result)
             val variant = p.getString("variant:$channel:$id",null)
-            val choice = variant?.let { WatchTools.matched(result,it) }
-            val asset = if (variant != null && choice == null) null else UpdateBatch.choose(result, android.os.Build.SUPPORTED_ABIS.toList(), choice)
-            val cached = asset != null && p.getString("manifestKey:$id",null) == key && p.getString("manifestAsset:$id",null) == asset.name
+            val asset = selected(result, variant, android.os.Build.SUPPORTED_ABIS.toList())
+            val cached = reusable(asset?.name, p.getString("manifestAsset:$id",null), key,
+                p.getString("manifestKey:$id",null), p.contains("manifestPkg:$id"),
+                p.getLong("manifestRetry:$id",0), System.currentTimeMillis())
             val hint = if (asset == null || cached) null else kotlinx.coroutines.withTimeoutOrNull(20000L) {
                 RemoteApkManifest.read(asset.url, WatchImport.source(id))
             }
@@ -105,13 +127,15 @@ internal object WatchChecks {
                     val json = UpdateBatch.encode(result)
                     val edit = p.edit().remove("failCount:$id").remove("failure:$id").putLong("success:$id", System.currentTimeMillis())
                     .putString("latestKey:$id", UpdateBatch.key(result)).putInt("skippedNewer:$id", result.skippedNewer)
-                if (!cached) {
-                    edit.remove("manifestPkg:$id").remove("manifestCode:$id").remove("manifestKey:$id")
-                        .remove("manifestName:$id").remove("manifestAsset:$id")
-                    if (hint != null) edit.putString("manifestPkg:$id", hint.pkg).putLong("manifestCode:$id",hint.code)
-                        .putString("manifestKey:$id",key).putString("manifestName:$id",hint.name)
-                        .putString("manifestAsset:$id", asset?.name)
-                }
+                    if (!cached && variant == p.getString("variant:$channel:$id",null)) {
+                        clearHint(edit,id)
+                        if (asset != null) {
+                            edit.putString("manifestKey:$id",key).putString("manifestAsset:$id",asset.name)
+                            if (hint != null) edit.putString("manifestPkg:$id", hint.pkg)
+                                .putLong("manifestCode:$id",hint.code).putString("manifestName:$id",hint.name)
+                            else edit.putLong("manifestRetry:$id",System.currentTimeMillis() + 86400000L)
+                        }
+                    }
                     if (json.length <= 32768) edit.putString("release:$id", json) else edit.remove("release:$id")
                     if (p.getLong(id, -1) == result.id && !p.contains("seen:$id"))
                         edit.putString("seen:$id", UpdateBatch.key(result))
@@ -164,7 +188,7 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             val channel = WatchChecks.channel(p, id)
             try {
                 val r = WatchChecks.check(p, id, channel)
-                val current = AppUpdates.matchInstalled(ctx,id)
+                val current = AppUpdates.matchInstalled(ctx,id,r)
                 val key = UpdateBatch.key(r)
                 if (WatchChecks.age(p,id,r) == 0L && r.files.isNotEmpty() && WatchChecks.blocked(p, id, key) == null &&
                     (WatchChecks.compare(p, id, r, current) ?: 1) > 0 &&
