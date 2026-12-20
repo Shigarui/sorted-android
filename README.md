@@ -3,13 +3,43 @@
 [![Android Unit Tests](https://github.com/Shigarui/sorted-android/actions/workflows/ci.yml/badge.svg)](https://github.com/Shigarui/sorted-android/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**A controller-first file manager, sync tool and game library organizer for Android.** Browse your microSD card in one pane and your NAS in the other. Turn a folder of BIN/CUE tracks into a verified CHD, match a game to its saves, or teach Sorted where your next download belongs.
+**Manage files, sync saves and track emulator releases from your Android handheld.** Browse a microSD card and a NAS side by side, convert a disc image to CHD or check for a new emulator build without reaching for a PC.
 
-**[Download the latest signed APK](https://github.com/Shigarui/sorted-android/releases/latest)** · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md) · [Full feature list](#feature-rundown)
+**[Download Sorted 1.0.23 APK](https://github.com/Shigarui/sorted-android/releases/download/v1.0.23/Sorted-1.0.23.apk)** · Android 10+ · 25.7 MiB · [Release notes and SHA-256](https://github.com/Shigarui/sorted-android/releases/tag/v1.0.23)
 
-> **[Download 1.0.10](https://github.com/Shigarui/sorted-android/releases/download/v1.0.10/Sorted-1.0.10.apk)** includes the expandable queue, document conversion and cartridge batch tools. **App Updates** is a preview on `main` and is not included in that APK.
+[Quick start](#get-started) · [App Updates](#app-updates) · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md) · [Feature list](#feature-rundown)
 
-![Two local folders side by side on a handheld](docs/images/files.png)
+![Two folders side by side in Sorted](docs/images/files.png)
+
+## App Updates
+
+**New since 1.0.10** · Follow up to 50 release channels across public projects and emulator feeds. Choose when to check, which build to keep and when to install. Android asks you to approve each installation.
+
+From **Files**, open a local folder and press **Select** or **R2**, then choose **Game Tools → App Updates**. On touch, start with **+ → Game tools**.
+
+### Find handheld projects in your GitHub stars
+
+1. Choose **Add / import → Import from GitHub**. Enter a public username and choose **Browse**. You can remember the username locally without signing in.
+2. Choose **Starred** or **Owned**. Combine **Retro gaming** with **Android hints**, or search for a label such as `GPU drivers`, `Controllers` or `Frontends`.
+3. Check the projects you want. Choose **Selected → Preview**, review duplicates and available slots, then **Track** the new sources.
+4. Choose **Check all**. Open **Details** to see whether the publisher offers a standalone APK for your device.
+
+![GitHub picker with Owned and Retro gaming selected, showing GPU drivers and emulation projects](docs/images/github-picker.png)
+
+Labels come from project names, descriptions and topics. A desktop ROM utility may be useful even without an Android build. Turn off **Android hints** to include those projects.
+
+### Track an emulator and keep a working version
+
+| 1 · Choose a publisher | 2 · Choose a channel |
+| --- | --- |
+| [![Emulator directory with Track buttons for Dolphin, RetroArch and PPSSPP](docs/images/emulators.png)](docs/images/emulators.png) | [![Azahar with Stable, Beta, Nightly, pin and skip controls](docs/images/channels.png)](docs/images/channels.png) |
+| Open **Emulators**, select **Track** beside an emulator, then go back and choose **Check all**. | Open **Channels & controls**. Keep Stable and add a Nightly watch, skip a release or pin the installed version. |
+
+**3 · Set your update schedule.** Open **Background checks**. For example, choose **24h**, **Unmetered only** and **Require charging**. Set the minimum age to **3 d** to give releases a few days before they appear in alerts and bulk updates. You can still check manually.
+
+![App Updates showing intervals, network and charging options and minimum release age](docs/images/update-checks.png)
+
+**4 · Review before installing.** In **Details**, select the APK variant and choose **Download and verify**. Follow progress in the Files queue, then return to **Review downloads**. Check the package and signer, especially on a first install. Use **Backup** to protect selected save folders before updating.
 
 ## What makes Sorted different
 
@@ -34,13 +64,15 @@ If you installed a development build signed with a different certificate, export
 
 **Clean up names in bulk.** Mark local files, open **Y → Bulk rename** and pick a suggested fragment. For example, select `[Rev 2]`, enable **Vary numbers** and leave the replacement blank to remove tags like `[Rev 10]` too. Preview the changes and skip individual rows. Undo is available until you dismiss the result. Check external playlists and saves separately.
 
-**Open Game Tools.** In a local, SD card or USB folder, press **Select** or **R2** and choose **Game Tools**. On touch, tap **+ → Game tools**. The tools work on the current folder.
+### Convert a disc without losing the original
 
-**Prepare disc images.** Open **+ → Game tools → Disc tools · CHD** in a local folder, or press **Y** on an image. Choose a CUE for BIN tracks or select an ISO. Fast prioritizes speed, High tries stronger compression and Maximum also tries LZMA. Sorted verifies the new CHD and keeps the source files. Select an existing supported CHD to verify or extract it.
+1. Open the disc folder. Choose **Game tools → Disc tools · CHD**, or press **Y** on the image.
+2. Select the CUE sheet for a set of BIN tracks, or choose an ISO. Keep the CUE and its tracks together.
+3. Choose **Fast**, **High** or **Maximum**. Maximum also tries LZMA. Sorted verifies the new CHD and keeps the source files. Test playback before removing any originals.
 
-![Game tools menu with disc conversion, duplicate detection and archive compression](docs/images/games.png)
+![Game tools for catalog matching, duplicates, CHD conversion and cartridge compression](docs/images/games.png)
 
-The screenshots show demonstration folders on an Android handheld. Games, saves and account credentials are not included.
+*Game Tools and App Updates shown on an Android handheld running Sorted 1.0.23. Project labels are suggestions, not compatibility checks.*
 
 ## Feature Rundown
 
@@ -74,17 +106,23 @@ The screenshots show demonstration folders on an Android handheld. Games, saves 
 - **Rules Markdown Sync (`sorted-rules.md`):** Mirrors rules and folder toggles as human-readable Markdown to a SAF folder (for Syncthing/FolderSync), NAS, or connected Cloud Drive — and pulls external edits back into Room.
 
 ### 3. Retro Gaming & Emulation Toolkit (Game Tools)
-- **App Updates (1.0.15 testing)** — Track up to 50 sources, including public GitHub, GitLab.com and Codeberg.org projects. Use HTTPS project links for GitLab and Codeberg. Only supported same-project release attachments are downloaded. Preview imports from URL lists and Obtainium JSON offline. Review supported package IDs, channel mappings and simple APK filters before importing. Unsupported or restricted settings can put a watch on hold. Credentials and custom headers are never imported. Choose Stable, Beta or Nightly where supported. GitLab channels use release title and tag hints. Check manually or schedule checks every 6, 12 or 24 hours, optionally on unmetered networks only. Details suggests an APK for your CPU, including ARM64, when the filenames give a clear match. Download through the Files queue and return to Game Tools to review the result.
+- **[App Updates](#app-updates)** — Track up to 50 watches, including independent channels. Use GitHub owner/repository names or HTTPS project links for GitLab.com and Codeberg.org. Stable GitHub checks can look beyond the 20 most recent releases when no stable release appears there. Sorted can skip newer releases without a matching APK and reuse cached responses.
+- **Public GitHub profiles** — Browse up to 1,000 public repositories and 1,000 stars per profile. The picker combines duplicates, marks forks and archived projects, and keeps selections across filters. It reuses complete lookups for up to ten minutes. If a later page fails, review the partial list or retry. Private projects are not shown.
+- **Import existing lists** — Preview pasted links, URL lists or Obtainium JSON. Review package IDs, channel mappings and simple APK filters. Unsupported settings can put a watch on hold. Credentials and custom headers are never imported.
+- **Scheduled checks** — Choose 6, 12 or 24 hours and optionally require charging or an unmetered network. The minimum age for alerts and bulk updates can be off, 1, 3 or 7 days. Android may delay scheduled work.
+
 - **Emulator presets** — In Game Tools → App Updates → Add / import, tap [Dolphin](https://dolphin-emu.org/download/) for stable Android builds, [PPSSPP](https://www.ppsspp.org/download/) for the free standard edition, or [RetroArch](https://www.retroarch.com/index.php?page=platforms) for stable and nightly APKs. Match your installed RetroArch variant before downloading.
 - **Independent release channels** — Use Channels & controls to track stable, beta and nightly builds side by side. Skip a specific release, including a particular nightly build, or pin a working version. Known package pins block installation through other watches in Sorted. Manual checks remain available.
 - **Version detection** — Compare prereleases, build numbers and dated nightlies. Sorted labels uncertain comparisons and prefers verified Android version codes for matching single-APK releases. Final installation checks still compare the actual packages.
 - **Emulator directory** — Track Dolphin, RetroArch, PPSSPP, [Azahar](https://github.com/azahar-emu/azahar), [Flycast](https://github.com/flyinghead/flycast), [melonDS](https://github.com/rafaelvcaetano/melonDS-android) and [SkyEmu](https://github.com/skylersaleh/SkyEmu) with one press in Game Tools → App Updates → Emulators.
 - **Share your watch list** — Choose Sync list on each handheld and select the same Google Drive, NAS WebDAV, SFTP or FTPS folder. Review the merge and resolve channel conflicts. Manual sync adds entries in both directions. Only public source addresses and channels go into `sorted-apps.json`.
 - **Back up before installing** — Choose local save and configuration folders per app or opt into package-specific Android/data backups with the necessary access. Sorted verifies ZIPs in `Download/Sorted Update Backups` before opening the installer. A failed backup stops installation. Close the emulator first. Keep these unencrypted archives private.
-- **Update health and preferred builds** — Filter failed checks, newer numeric versions, archived repositories and older releases. Use Details → Remember variant to keep a particular APK flavor for this source and channel on this handheld. An ambiguous match requires review.
-- **Grouped alerts and bulk updates** — Tap a release notification to open App Updates. Review suggested APKs, resolve ambiguous builds, check the total size and queue the selection together. Return to Review downloads to approve each installation. Background checks are opt-in and only fetch release metadata.
-- **APK review** — Sorted checks the APK signature, published SHA-256 when present, Android version and CPU compatibility. Once the package is known and visible, compare the installed version and signing certificate before requesting an update. Confirm first-install fingerprints independently with the publisher. Android handles the final installation. Signer changes and downgrades are blocked. Only standalone APKs up to 2 GiB are supported in App Updates. Beta and Nightly search the 20 most recent GitHub releases.
-Accessible via **`+` -> Game tools...** (gamepad icon) inside any folder on internal storage, SD card, or USB OTG drive:
+- **Update health and preferred builds** — Filter repeated failures, skipped newer releases, newer versions, archived projects and older releases. Use Details → Remember variant to keep a particular APK flavor for this source and channel on this handheld. An ambiguous match requires review.
+- **Grouped alerts and bulk updates** — Tap a release notification to open App Updates. Review suggested APKs, resolve ambiguous builds, check the total size and queue the selection together. Return to Review downloads to approve each installation. Background checks are opt-in and can read portions of an APK for package and version hints. Retry an interrupted download within 24 hours to resume on compatible servers.
+- **APK review** — Sorted checks the APK signature, published SHA-256 when present, Android version and CPU compatibility. Once the package is known and visible, compare the installed version and signing certificate before requesting an update. Confirm first-install fingerprints independently with the publisher. Android handles the final installation. Sorted blocks downgrades and unrelated signers. A verified signing-key rotation can be accepted. Only standalone APKs up to 2 GiB are supported in App Updates. Beta and Nightly search the 20 most recent GitHub releases.
+
+#### Library tools for local, SD card and USB folders
+
 - **34 Consoles Recognized (ES-DE Folder Names):** 25 cartridge systems (NES, FDS, SNES, N64, GB, GBC, GBA, NDS, Virtual Boy, Pokémon Mini, Mega Drive/Genesis, Master System, Game Gear, SG-1000, 32X, PC Engine, Atari 2600/7800/Lynx/Jaguar, ColecoVision, Neo Geo Pocket/Color, WonderSwan/Color) + 9 disc systems (PS1, PS2, PSP, Saturn, Mega-CD/Sega CD, Dreamcast, GameCube, Wii, PC Engine CD), with deep `.bin`/`.iso`/`.cue`/`.zip`/`.7z` content sniffing.
 - **No-Intro & Redump Fingerprint Renaming:** Matches games by single-pass CRC32/MD5/SHA-1 (full and headerless) against on-demand `libretro-database` `.dat` lists (60-day cache). Never overwrites existing files. Automatically renames matching **saves, save states, and screenshots** (next to the game AND inside RetroArch's `saves/`, `states/`, and `screenshots/` per-core subfolders), rewrites **`.cue` sheets**, and updates **`.m3u` playlists**.
 - **Compress all cartridges** — Review the scan, then create a separate verified ZIP or 7z for each eligible cartridge. Skip disc images, BIN/CUE sets, existing archives and existing outputs. Saves stay put. Keep originals or send them to Trash after verification.
