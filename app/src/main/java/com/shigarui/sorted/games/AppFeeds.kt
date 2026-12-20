@@ -16,6 +16,7 @@ internal object AppFeeds {
     )
 
     fun repo(input: String): String? {
+        ReleaseSources.normalize(input)?.let { return it }
         val match = github.matchEntire(input.trim()) ?: return null
         val name = match.groupValues[2].removeSuffix(".git")
         if (name.isBlank() || name.all { it == '.' }) return null
@@ -103,6 +104,7 @@ internal object AppFeeds {
 
     fun latest(id: String, channel: Channel = Channel.Stable): Release {
         require(repo(id) == id)
+        if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel)
         val path = if (channel == Channel.Stable) "/latest" else "?per_page=20"
         val request = Request.Builder().url("https://api.github.com/repos/$id/releases$path")
             .header("User-Agent", "Sorted-Android").build()

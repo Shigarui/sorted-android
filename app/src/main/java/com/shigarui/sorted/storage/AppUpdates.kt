@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.android.apksig.ApkVerifier
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
 import com.shigarui.sorted.games.UpdatePolicy.Identity
 import kotlinx.coroutines.CancellationException
@@ -31,7 +32,12 @@ internal object AppUpdates {
     private fun fingerprint(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("update_identities", Context.MODE_PRIVATE)
     fun expected(ctx: Context, id: String): String? =
-        if (id == "shigarui/sorted-android") "com.shigarui.sorted" else prefs(ctx).getString(id, null)
+        when (id) {
+            "shigarui/sorted-android" -> "com.shigarui.sorted"
+            ReleaseSources.DOLPHIN -> "org.dolphinemu.dolphinemu"
+            ReleaseSources.PSP -> "org.ppsspp.ppsspp"
+            else -> prefs(ctx).getString(id, null)
+        }
 
     @Suppress("DEPRECATION")
     fun installed(ctx: Context, pkg: String?): Identity? {
@@ -72,7 +78,7 @@ internal object AppUpdates {
             temp = file
             val hash = fetch(job, file, ticket)
             if (asset.digest.isNotBlank() && !asset.digest.equals("sha256:$hash", true))
-                throw Refused("GitHub checksum mismatch")
+                throw Refused("Release checksum mismatch")
             ticket.report(TransferProgress(0, 1, currentName = asset.name, phase = "Verifying APK"))
             val complete = File(dir, file.nameWithoutExtension + ".apk")
             check(file.renameTo(complete))
@@ -103,7 +109,7 @@ internal object AppUpdates {
         repeat(5) { hop ->
             if (!UpdatePolicy.allowed(url, job.repo, hop == 0)) throw Refused("Unrecognized download host or path")
             ticket.checkpoint()
-            http.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity").build()).execute().use { response ->
+            http.newCall(Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity").build()).execute().use { response ->
                 if (response.isRedirect) {
                     url = checkNotNull(url.resolve(checkNotNull(response.header("Location"))))
                     return@use

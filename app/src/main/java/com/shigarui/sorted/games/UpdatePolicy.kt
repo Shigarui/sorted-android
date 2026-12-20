@@ -18,6 +18,7 @@ internal object UpdatePolicy {
 
     fun allowed(url: HttpUrl, repo: String, first: Boolean): Boolean {
         if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return false
+        if (ReleaseSources.normalize(repo) != null) return ReleaseSources.allows(repo, url)
         if (url.host == "github.com") return url.encodedPath.startsWith("/$repo/releases/download/", true)
         return !first && url.host in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com",
             "github-releases.githubusercontent.com")

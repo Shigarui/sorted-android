@@ -16,6 +16,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
 import com.shigarui.sorted.games.UpdateBatch
 import com.shigarui.sorted.data.WatchChecks
@@ -102,7 +103,7 @@ internal fun AppUpdatesTool() {
             } catch (_: StackOverflowError) {
                 message = "JSON nesting too deep."
             } catch (_: Exception) {
-                message = "Cannot read list. Use GitHub URLs or Obtainium JSON up to 1 MiB and 1,000 entries."
+                message = "Cannot read list. Use supported URLs or Obtainium JSON up to 1 MiB and 1,000 entries."
             } finally { busy = false }
         }
     }
@@ -113,9 +114,12 @@ internal fun AppUpdatesTool() {
         busy = true
         scope.launch {
             try {
+                var githubLimited = false
                 for ((i, id) in ids.withIndex()) {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
+                        if (githubLimited && ReleaseSources.normalize(id) == null)
+                            throw AppFeeds.CheckError("GitHub access limited. Try again later.")
                         val selected = channel(id)
                         results[id] = WatchChecks.check(prefs, id, selected)
                         errors.remove(id)
@@ -124,10 +128,7 @@ internal fun AppUpdatesTool() {
                     } catch (e: AppFeeds.CheckError) {
                         errors[id] = e.reason
                         prefs.edit().putString("failure:$id", e.reason).apply()
-                        if (e.stop) {
-                            message = "Stopped after ${i + 1} checks. ${e.reason}"
-                            return@launch
-                        }
+                        if (e.stop) githubLimited = true
                     } catch (_: Exception) {
                         errors[id] = "Could not read release. Check connection or try later."
                         prefs.edit().putString("failure:$id", errors[id]).apply()
@@ -180,11 +181,22 @@ internal fun AppUpdatesTool() {
         }
         if (adding) {
             item {
-                Text("Import public GitHub repository addresses only. Imported filters, channels and credentials are ignored. Choose channels after import. Review before checking.", color = Pal.Text)
+                Text("Quick add", style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReleaseSources.presets.forEach { id ->
+                        FilterChip(selected = id in repos, enabled = !busy && id !in repos && repos.size < AppFeeds.LIMIT,
+                            onClick = {
+                                save(repos + id)
+                                preview = null
+                                message = "Tracking $id. Return to the list and choose Check."
+                            }, label = { Text(id) })
+                    }
+                }
+                Text("Paste a GitHub, GitLab.com or Codeberg.org project link. Imports keep public sources only. Choose channels after import.", color = Pal.Text)
                 OutlinedTextField(input, { if (it.length <= 8192) input = it else message = "Use a file for longer lists."
                     preview = null },
                     modifier = Modifier.fillMaxWidth().stickField(), enabled = !busy,
-                    label = { Text("Owner/repo or GitHub URLs, one per line") }, maxLines = 4)
+                    label = { Text("GitHub owner/repo or project URLs") }, maxLines = 4)
                 FlowRow {
                     TextButton(enabled = !busy && input.isNotBlank(), onClick = { review { input } }) { Text("Preview") }
                     TextButton(enabled = !busy, onClick = {
@@ -204,14 +216,14 @@ internal fun AppUpdatesTool() {
                         preview = null
                         input = ""
                         adding = false
-                        message = "Saved locally. Check sends repository names to GitHub."
-                    }) { Text("Track ${plan.repos.size} repositories") }
+                        message = "Saved locally. Check contacts each source."
+                    }) { Text("Track ${plan.repos.size} sources") }
                 }
             }
         } else {
             item {
                 CheckSettings(refresh)
-                Text("Check GitHub, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)
+                Text("Check sources, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)
                 if (repos.isEmpty()) TextButton(onClick = { save(listOf("shigarui/sorted-android")) }) { Text("Track Sorted") }
             }
             items(repos.filter { !readyOnly || staged[it]?.ready != null }, key = { it }) { id ->
@@ -241,8 +253,9 @@ internal fun AppUpdatesTool() {
                     Text("$status · ${release.tag} · ${release.apks.size} APKs", color = Pal.Mint)
                 } else Text("Unchecked this session", color = Pal.Dim)
                 FlowRow {
-                    TextButton(enabled = !locked, onClick = {
-                        val next = AppFeeds.Channel.entries[(channel(id).ordinal + 1) % AppFeeds.Channel.entries.size]
+                    TextButton(enabled = !locked && ReleaseSources.channels(id).size > 1, onClick = {
+                        val choices = ReleaseSources.channels(id)
+                        val next = choices[(choices.indexOf(channel(id)) + 1) % choices.size]
                         WatchChecks.forget(prefs, id)
                         channels[id] = next
                         prefs.edit().putString("channel:$id", next.name).remove(id).apply()
@@ -290,10 +303,10 @@ internal fun AppUpdatesTool() {
                     Text(release.notes, color = Pal.Text)
                     FlowRow {
                         TextButton(onClick = {
-                            val url = Uri.parse("https://github.com/$id/releases/tag/" + Uri.encode(release.tag))
+                            val url = Uri.parse(ReleaseSources.page(id, release.tag))
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, url)) }
                                 .onFailure { message = "No browser available" }
-                        }) { Text("Open on GitHub") }
+                        }) { Text("Open source page") }
                         TextButton(onClick = {
                             val key = UpdateBatch.key(release)
                             seen[id] = key

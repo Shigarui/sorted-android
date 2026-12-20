@@ -35,7 +35,7 @@ internal fun CheckSettings(refresh: Int) {
         Text("Background checks · " + if (hours == 0) "Off" else "Every ${hours}h" + if (!enabled) " · Alerts blocked" else "")
     }
     if (expanded) {
-        Text("One alert for new GitHub releases. The first check may run immediately. Android may delay later checks. No automatic downloads.", color = Pal.Text)
+        Text("One alert for new releases. The first check may run immediately. Android may delay later checks. No automatic downloads.", color = Pal.Text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (interval in listOf(0, 6, 12, 24)) {
                 FilterChip(hours == interval, { WatchChecks.schedule(ctx, interval, unmetered) },
@@ -77,7 +77,7 @@ internal fun BatchReview(options: List<BatchOption>, skipped: Int, close: () -> 
         item {
             Text(if (confirming) "Confirm downloads" else "Review APKs", style = MaterialTheme.typography.titleLarge)
             Text("${selected.size} selected · ${FilePaths.humanSize(bytes)} · $skipped unavailable, queued or staged", color = Pal.Text)
-            Text("GitHub releases may include new apps. Android versions and signatures are checked after download. Confirm each install separately.", color = Pal.Dim)
+            Text("Releases may include new apps. Android versions and signatures are checked after download. Confirm each install separately.", color = Pal.Dim)
             FlowRow {
                 TextButton(modifier = Modifier.focusRequester(focus), onClick = { if (confirming) confirming = false else close() }) {
                     Text(if (confirming) "Edit" else "Back")

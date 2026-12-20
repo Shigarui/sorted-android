@@ -100,7 +100,7 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
     COMPRESS("Compress all", "One verified ZIP or 7z per cartridge. Disc images are skipped.", Icons.Filled.Archive),
     FIXUPS("ROM fix-ups & header checks", "N64 → .z64, .smd → .md, copier headers, DS trim, header checksums.", Icons.Filled.Build),
     RA("RetroAchievements check", "Does your version of each game have achievements?", Icons.Filled.EmojiEvents),
-    UPDATES("App Updates", "Watch GitHub releases for emulators, frontends and other apps.", Icons.Filled.Build),
+    UPDATES("App Updates", "Track emulators and public app releases.", Icons.Filled.Build),
     REPORT("Collection report", "A searchable page of the games in this folder's console folders.", Icons.Filled.TableChart),
 }
 
@@ -119,7 +119,7 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
                 if (!updatesOnly && tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(tool?.title ?: "Game tools", style = MaterialTheme.typography.titleLarge)
-                    Text(if (tool == GameTool.UPDATES) "GitHub · Stable, Beta and Nightly" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (tool == GameTool.UPDATES) "Emulators · GitHub · GitLab · Codeberg" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
             }

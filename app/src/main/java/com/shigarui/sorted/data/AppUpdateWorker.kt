@@ -11,6 +11,7 @@ import androidx.work.*
 import com.shigarui.sorted.MainActivity
 import com.shigarui.sorted.R
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdateBatch
 import com.shigarui.sorted.storage.AppUpdates
 import kotlinx.coroutines.*
@@ -108,7 +109,9 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val alerts = linkedMapOf<String, String>()
         var count = 0
         var failed = 0
+        var githubLimited = false
         for (id in ids) {
+            if (githubLimited && ReleaseSources.normalize(id) == null) continue
             ensureActive()
             if (p.getInt("hours", 0) == 0) return@withContext Result.success()
             val channel = WatchChecks.channel(p, id)
@@ -124,7 +127,7 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             } catch (e: Exception) {
                 failed++
                 p.edit().putString("failure:$id", (e as? AppFeeds.CheckError)?.reason ?: "Background check failed").apply()
-                if (e is AppFeeds.CheckError && e.stop) break
+                if (e is AppFeeds.CheckError && e.stop) githubLimited = true
             }
         }
         ensureActive()
