@@ -29,6 +29,16 @@
         <package android:name="com.android.vending" />
         <package android:name="com.google.android.gms" />
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch.ra32" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="me.magnum.melonds" />
+        <package android:name="com.sky.SkyEmu" />
     </queries>
 
     <application

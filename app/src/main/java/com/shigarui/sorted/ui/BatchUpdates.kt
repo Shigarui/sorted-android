@@ -35,13 +35,26 @@ internal fun CheckSettings(refresh: Int) {
         Text("Background checks · " + if (hours == 0) "Off" else "Every ${hours}h" + if (!enabled) " · Alerts blocked" else "")
     }
     if (expanded) {
-        Text("One alert for new releases. The first check may run immediately. Android may delay later checks. No automatic downloads.", color = Pal.Text)
+        Text("One alert for new releases. The first check may run immediately. Android may delay later checks. Checks may read APK metadata. Installation always needs your approval.", color = Pal.Text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (interval in listOf(0, 6, 12, 24)) {
                 FilterChip(hours == interval, { WatchChecks.schedule(ctx, interval, unmetered) },
                     label = { Text(if (interval == 0) "Off" else "${interval}h") })
             }
             FilterChip(unmetered, { WatchChecks.schedule(ctx, hours, !unmetered) }, label = { Text("Unmetered only") })
+            val charging = remember(revision) { p.getBoolean("charging",false) }
+            FilterChip(charging, {
+                p.edit().putBoolean("charging",!charging).apply()
+                WatchChecks.schedule(ctx,hours,unmetered)
+            }, label = { Text("Require charging") })
+        }
+        Text("Minimum release age for alerts and bulk updates", color = Pal.Text)
+        val age = remember(revision) { p.getInt("minAgeDays",0) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (days in listOf(0,1,3,7)) FilterChip(age == days, {
+                p.edit().putInt("minAgeDays",days).apply()
+                WatchChecks.revision.value++
+            }, label = { Text(if (days==0) "Off" else "$days d") })
         }
         if (hours > 0) {
             val last = p.getLong("lastCheck", 0L)

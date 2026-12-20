@@ -200,17 +200,24 @@ object ApkInstaller {
         android.app.ActivityManager.getMyMemoryState(state)
         if (state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND &&
             runCatching { ctx.startActivity(intent) }.isSuccess) return
+        fun retry() {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx.applicationContext, "Open Sorted and retry installation", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        try {
         val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
         if (!nm.areNotificationsEnabled()) {
-            android.widget.Toast.makeText(ctx, "Open Sorted and retry installation", android.widget.Toast.LENGTH_LONG).show()
+            retry()
             return
         }
         val id = android.os.SystemClock.elapsedRealtime().toInt()
-        nm.createNotificationChannel(android.app.NotificationChannel("install", "Install confirmations", android.app.NotificationManager.IMPORTANCE_HIGH))
+        if (nm.getNotificationChannel("install") == null) nm.createNotificationChannel(android.app.NotificationChannel("install", "Install confirmations", android.app.NotificationManager.IMPORTANCE_HIGH))
         val pending = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
         nm.notify(id, android.app.Notification.Builder(ctx, "install").setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Sorted · Finish installation").setContentText("Tap to review Android’s confirmation")
             .setContentIntent(pending).setAutoCancel(true).build())
+        } catch (_: SecurityException) { retry() }
     }
 
     /** Installs all `.apk` splits contained inside a `.apks` or `.xapk` zip archive via [PackageInstaller]. */

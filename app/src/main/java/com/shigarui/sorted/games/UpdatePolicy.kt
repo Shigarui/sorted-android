@@ -3,14 +3,19 @@ package com.shigarui.sorted.games
 import okhttp3.HttpUrl
 
 internal object UpdatePolicy {
-    data class Identity(val pkg: String, val code: Long, val version: String, val signer: String)
+    data class Identity(val pkg: String, val code: Long, val version: String, val signer: String, val signerHistory: Set<String> = emptySet(),
+        val verifiedRotation: Boolean = false) {
+        fun rotates(old: String?) = verifiedRotation && !old.isNullOrBlank() && old != signer &&
+            ',' !in old && ',' !in signer && old in signerHistory && signer in signerHistory
+        fun accepts(old: String) = signer == old || rotates(old)
+    }
 
     fun blocked(candidate: Identity, installed: Identity?, expected: String?, pinned: String?): String? = when {
         expected != null && candidate.pkg != expected -> "Different package than expected"
         candidate.signer.isBlank() -> "Missing signer"
-        pinned != null && candidate.signer != pinned -> "Signer changed since approval"
+        pinned != null && !candidate.accepts(pinned) -> "Signer changed since approval"
         installed == null -> null
-        installed.pkg != candidate.pkg || installed.signer != candidate.signer -> "Installed signature does not match"
+        installed.pkg != candidate.pkg || !candidate.accepts(installed.signer) -> "Installed signature does not match"
         candidate.code == installed.code -> "Already installed"
         candidate.code < installed.code -> "Older than installed version"
         else -> null

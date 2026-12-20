@@ -85,9 +85,12 @@ internal object ReleaseSources {
         AppFeeds.readBounded(checkNotNull(r.body).byteStream())
     }
 
+    private val sizes = java.util.concurrent.ConcurrentHashMap<String, Pair<Long,Long>>()
     private suspend fun sized(id: String, asset: Asset): Asset? {
         val url = asset.url.toHttpUrlOrNull() ?: return null
         if (!UpdatePolicy.allowed(url, id, true)) return null
+        val now = System.nanoTime()
+        sizes[asset.url]?.let { if (now - it.first < 30_000_000_000L) return asset.copy(size = it.second) }
         if (asset.size > 0) return asset
         var current = url
         repeat(6) { hop ->
@@ -97,7 +100,10 @@ internal object ReleaseSources {
                     current = current.resolve(it.header("Location") ?: return null) ?: return null
                 } else {
                     val size = it.header("Content-Length")?.toLongOrNull() ?: 0L
-                    return if (it.code == 200 && size > 0) asset.copy(size = size) else null
+                    return if (it.code == 200 && size > 0) asset.copy(size = size).also {
+                        if (sizes.size >= 128) sizes.clear()
+                        sizes[asset.url] = now to size
+                    } else null
                 }
             }
         }
@@ -136,7 +142,9 @@ internal object ReleaseSources {
             "RetroArch · choose the same edition as your installed app. AArch64 and universal can be separate packages.")
     }
 
-    fun lab(raw: String, channel: Channel): Release {
+    fun lab(raw: String, channel: Channel, accept: (String) -> Boolean = { true }): Release {
+        var first: Release? = null
+        var skipped = 0
         val releases = JSONArray(raw)
         val beta = Regex("""(?:^|[^a-z])(alpha|beta|preview|rc|pre)(?:[^a-z]|$)""")
         for (i in 0 until releases.length()) {
@@ -159,9 +167,12 @@ internal object ReleaseSources {
                     ?: return@mapNotNull null
                 Asset(name, url, 0, "", item.optLong("id"))
             }
-            return Release(0, tag.take(100), files, r.optString("description").take(1200), WatchTools.published(r.optString("released_at")))
+            val release = Release(0, tag.take(100), files.filter { accept(it.name) }, r.optString("description").take(1200), WatchTools.published(r.optString("released_at")))
+            if (first == null) first = release
+            if (release.files.isNotEmpty()) return release.copy(skippedNewer = skipped)
+            skipped++
         }
-        throw CheckError("No matching GitLab release")
+        return first ?: throw CheckError("No matching GitLab release")
     }
 
     suspend fun archived(id: String): Boolean {
@@ -174,7 +185,7 @@ internal object ReleaseSources {
         return org.json.JSONObject(read(endpoint)).getBoolean("archived")
     }
 
-    suspend fun latest(id: String, channel: Channel): Release {
+    suspend fun latest(id: String, channel: Channel, accept: (String) -> Boolean = { true }): Release {
         require(channel in channels(id))
         val r = when {
             id == PSP -> ppsspp(read(PSP_PAGE))
@@ -185,12 +196,12 @@ internal object ReleaseSources {
                 retro(read("$BOT/stable/$v/android/"), v)
             }
             id.startsWith(LAB) -> lab(read(LAB + "api/v4/projects/" + id.removePrefix(LAB).replace("/", "%2F") +
-                "/releases?per_page=20"), channel)
-            id.startsWith(BERG) -> AppFeeds.parse(read(BERG + "api/v1/repos/" + id.removePrefix(BERG) + "/releases?limit=20"), channel)
+                "/releases?per_page=20"), channel, accept)
+            id.startsWith(BERG) -> AppFeeds.parse(read(BERG + "api/v1/repos/" + id.removePrefix(BERG) + "/releases?limit=20"), channel, accept = accept)
             else -> throw CheckError("Unknown source")
         }
-        val eligible = r.files.take(20).mapNotNull { sized(id, it) }
-        if (eligible.isEmpty() && (id in presets || r.files.isNotEmpty()))
+        val eligible = r.files.filter { accept(it.name) }.take(20).mapNotNull { sized(id, it) }
+        if (eligible.isEmpty() && r.files.any { accept(it.name) } && (id in presets || r.files.isNotEmpty()))
             throw CheckError("No supported same-source APK with a known size")
         return r.copy(files = eligible)
     }

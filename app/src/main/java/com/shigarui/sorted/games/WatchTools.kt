@@ -76,9 +76,18 @@ internal object WatchTools {
 
     fun published(raw: String): Long = runCatching { Instant.parse(raw).toEpochMilli() }.getOrDefault(0L)
 
+    fun remaining(published: Long, days: Int, now: Long = System.currentTimeMillis()): Long {
+        if (days !in listOf(1,3,7) || published <= 0) return 0
+        val delay = days * 86400000L
+        return (delay - (now - published).coerceAtLeast(0)).coerceAtLeast(0)
+    }
+    fun failureCount(previous: Int, limited: Boolean) = if (limited) previous else previous.coerceIn(0,9998)+1
+
     fun flags(release: Release?, installed: String?, error: String?, archived: Boolean, now: Long,
-        comparison: Int? = release?.let { VersionRules.compare(it.tag, installed) }): List<String> =
+        comparison: Int? = release?.let { VersionRules.compare(it.tag, installed) }, failures: Int = 0, skipped: Int = 0): List<String> =
         buildList {
+            if (failures >= 3) add("Repeated check failures ($failures)")
+            if (skipped > 0) add("Newer releases filtered out ($skipped)")
             if (archived) add("Archived project")
             if (error != null) add("Check failed")
             if (release == null) {

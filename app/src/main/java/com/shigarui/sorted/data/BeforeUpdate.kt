@@ -2,6 +2,7 @@ package com.shigarui.sorted.data
 
 import android.content.Context
 import com.shigarui.sorted.storage.LocalStorage
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -14,19 +15,24 @@ import java.util.zip.ZipOutputStream
 internal object BeforeUpdate {
     fun prefs(ctx: Context) = ctx.getSharedPreferences("before_updates", Context.MODE_PRIVATE)
 
+    class AccessError : java.io.IOException("Allow All files access and check that Download is writable before backing up.")
+    fun requireWritable(root: File, allowed: Boolean) {
+        if (!allowed || (!root.isDirectory && !root.mkdirs()) || !root.canWrite()) throw AccessError()
+    }
     suspend fun run(ctx: Context, id: String, pkg: String): String? {
         val p = prefs(ctx)
         val folders = p.getStringSet("paths:$id", emptySet()).orEmpty().sorted().map(::File)
         val data = p.getBoolean("data:$id", false)
         if (folders.isEmpty() && !data) return null
         val root = File(LocalStorage.defaultRoot(), "Download/Sorted Update Backups")
+        requireWritable(root, android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager())
         val name = "$pkg-${System.currentTimeMillis()}"
         if (folders.isNotEmpty()) pack(folders, File(root, "$name-folders.zip"))
         if (data) {
             val target = File(root, "$name-data.zip")
             verified(target) { tmp ->
                 val count = tmp.outputStream().use { out ->
-                    DataArchive.export(DataBackups.tree(), setOf(pkg), out) {}
+                    DataBackups.lock.withLock { DataArchive.export(DataBackups.tree(), setOf(pkg), out) {} }
                 }
                 check(count.files > 0 && count.skipped == 0 && count.unavailable.isEmpty())
             }

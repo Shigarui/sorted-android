@@ -28,6 +28,7 @@ internal object AppFeeds {
     data class Preview(val repos: List<String>, val skipped: Int, val duplicates: Int,
         val entries: List<WatchImport.Entry> = emptyList(), val issues: List<String> = emptyList())
 
+    fun preview(text: String, existing: Map<String, Channel>) = WatchImport.review(text, existing)
     fun preview(text: String, existing: Set<String>): Preview =
         WatchImport.review(text, existing.associateWith { WatchImport.suffix(it) ?: Channel.Stable })
 
@@ -44,13 +45,13 @@ internal object AppFeeds {
 
     enum class Channel { Stable, Beta, Nightly }
     data class Asset(val name: String, val url: String, val size: Long, val digest: String, val assetId: Long = 0)
-    data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String, val publishedMs: Long = 0L) {
+    data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String, val publishedMs: Long = 0L, val skippedNewer: Int = 0) {
         val apks get() = files.map { it.name }
     }
 
-    fun parse(raw: String, channel: Channel = Channel.Stable, cached: Boolean = false): Release {
+    fun parse(raw: String, channel: Channel = Channel.Stable, cached: Boolean = false, accept: (String) -> Boolean = { true }): Release {
         val choices = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
-        val root = (0 until choices.length()).asSequence().map { choices.getJSONObject(it) }.firstOrNull { item ->
+        val matching = (0 until choices.length()).asSequence().map { choices.getJSONObject(it) }.filter { item ->
             val title = (item.optString("tag_name") + " " + item.optString("name")).lowercase()
             val nightly = "nightly" in title || "nightlies" in title
             !item.optBoolean("draft") && (cached || when (channel) {
@@ -58,15 +59,21 @@ internal object AppFeeds {
                 Channel.Beta -> item.optBoolean("prerelease") && !nightly
                 Channel.Nightly -> nightly
             })
-        } ?: throw CheckError("No matching release in recent results")
+        }
+        var newest: Release? = null
+        for ((index, root) in matching.withIndex()) {
         val assets = root.getJSONArray("assets")
-        return Release(root.getLong("id"), root.getString("tag_name").take(100),
+        val release = Release(root.getLong("id"), root.getString("tag_name").take(100),
             (0 until assets.length()).map { assets.getJSONObject(it) }
-                .filter { it.getString("name").endsWith(".apk", ignoreCase = true) }
+                .filter { it.getString("name").endsWith(".apk", ignoreCase = true) && accept(it.getString("name")) }
                 .map { Asset(it.getString("name"), it.optString("browser_download_url"), it.optLong("size"),
                     if (it.isNull("digest")) "" else it.optString("digest"), it.optLong("id")) },
             if (root.isNull("body")) "" else root.optString("body").take(1200),
             root.optLong("sortedPublished", WatchTools.published(root.optString("published_at"))))
+            if (newest == null) newest = release
+            if (release.files.isNotEmpty()) return release.copy(skippedNewer = index)
+        }
+        return newest ?: throw CheckError("No matching release in recent results")
     }
 
     private val http by lazy {
@@ -75,20 +82,42 @@ internal object AppFeeds {
 
     class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
 
-    suspend fun latest(id: String, channel: Channel = Channel.Stable): Release {
-        require(repo(id) == id)
-        if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel)
-        val path = if (channel == Channel.Stable) "/latest" else "?per_page=20"
-        val request = Request.Builder().url("https://api.github.com/repos/$id/releases$path")
-            .header("User-Agent", ReleaseSources.UA).build()
-        return http.newCall(request).executeCancellable().use { response ->
-            when (response.code) {
-                200 -> parse(readBounded(checkNotNull(response.body).byteStream()), channel)
-                403, 429 -> throw CheckError("GitHub access limited. Try again later.", true)
-                404 -> throw CheckError("Repository or release unavailable")
-                in 300..399 -> throw CheckError("Repository moved. Review its address.")
-                else -> throw CheckError("GitHub returned HTTP " + response.code)
+    private data class Page(val raw: String, val etag: String?, val time: Long)
+    private val pages = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Page>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
+    })
+    private val locks = Array(16) { kotlinx.coroutines.sync.Mutex() }
+    internal fun rateMessage(reset: Long?, now: Long = System.currentTimeMillis()/1000): String {
+        val minutes = reset?.takeIf { it > now }?.let { (it-now+59)/60 }
+        return if (minutes == null) "GitHub access limited. Try again later." else "GitHub access limited. Retry in $minutes min."
+    }
+    internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, now: () -> Long = System::nanoTime): String {
+        val mutex = locks[id.hashCode() and 15]
+        mutex.lock()
+        try {
+            val cached = pages[id]
+            if (cached != null && now() - cached.time < 15_000_000_000L) return cached.raw
+            val request = Request.Builder().url("https://api.github.com/repos/$id/releases?per_page=20")
+                .header("User-Agent", ReleaseSources.UA)
+                .apply { cached?.etag?.let { header("If-None-Match", it) } }.build()
+            return client.newCall(request).executeCancellable().use { response ->
+                val page = when (response.code) {
+                    200 -> Page(readBounded(checkNotNull(response.body).byteStream()), response.header("ETag"), now())
+                    304 -> cached?.copy(time = now()) ?: throw CheckError("Missing cached release")
+                    403, 429 -> throw CheckError(rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()), true)
+                    404 -> throw CheckError("Repository or release unavailable")
+                    in 300..399 -> throw CheckError("Repository moved. Review its address.")
+                    else -> throw CheckError("GitHub returned HTTP " + response.code)
+                }
+                pages[id] = page
+                page.raw
             }
-        }
+        } finally { mutex.unlock() }
+    }
+
+    suspend fun latest(id: String, channel: Channel = Channel.Stable, accept: (String) -> Boolean = { true }): Release {
+        require(repo(id) == id)
+        if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel, accept)
+        return parse(page(id), channel, accept = accept)
     }
 }

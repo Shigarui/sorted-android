@@ -115,12 +115,12 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
     var running by remember { mutableStateOf(false) }
     val now = remember { System.currentTimeMillis() }
     val installed = remember(ids) { ids.associateWith { id ->
-        AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
+        AppUpdates.matchInstalled(ctx,id)
     } }
     var filter by remember { mutableStateOf<String?>(null) }
     val flags = ids.associateWith { id ->
         WatchTools.flags(results[id], installed[id]?.version, errors[id], archived[id] ?: prefs.getBoolean("archived:$id", false), now,
-            results[id]?.let { WatchChecks.compare(prefs, id, it, installed[id]) })
+            results[id]?.let { WatchChecks.compare(prefs, id, it, installed[id]) }, prefs.getInt("failCount:$id",0), prefs.getInt("skippedNewer:$id",0))
     }
     val projects = ids.filter { WatchImport.source(it) !in ReleaseSources.presets }.distinctBy { WatchImport.source(it) }
     WatchPanel("Update health", close) {
@@ -226,16 +226,18 @@ internal fun SyncPanel(local: Map<String, AppFeeds.Channel>, apply: (Map<String,
                 if (preview == null) Text("Cannot merge these lists. Check channels and the 50-app limit.", color = Pal.Coral)
                     Text("${local.size} here · ${remote.orEmpty().size} remote · ${combined.size} merged (limit 50)", color = Pal.Text)
                     if (conflicts.isNotEmpty()) FilterChip(preferRemote, { preferRemote = !preferRemote },
-                        label = { Text(if (preferRemote) "Conflicts · use remote channels" else "Conflicts · use this device’s channels") })
+                        label = { Text(if (preferRemote) "Conflicts · keep both (remote primary)" else "Conflicts · keep both (local primary)") })
                 }
                 items(combined.sorted()) { id ->
-                    val here = local[id]
-                    val there = remote?.get(id) ?: preview?.get(id)
+                    val ch = preview?.get(id)
+                    val here = local.keys.find { WatchImport.source(it) == WatchImport.source(id) && local[it] == ch }
+                    val there = remote.orEmpty().any { WatchImport.source(it.key) == WatchImport.source(id) && it.value == ch }
+                    val label = WatchImport.source(id) + " · " + ch
                     Text(when {
-                        here == null -> "Add here · $id · $there"
-                        there == null -> "Upload · $id · $here"
-                        here != there -> "$id · here $here · remote $there"
-                        else -> "$id · $here"
+                        here == null -> "Add here · $label"
+                        here != id -> "Keep local (renamed) · $label"
+                        !there -> "Upload · $label"
+                        else -> label
                     }, color = Pal.Silver)
                 }
                 item {

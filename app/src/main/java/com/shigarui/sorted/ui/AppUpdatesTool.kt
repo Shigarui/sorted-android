@@ -37,9 +37,7 @@ internal fun AppUpdatesTool() {
     val prefs = remember { ctx.getSharedPreferences("app_watches", Context.MODE_PRIVATE) }
     var repos by remember { mutableStateOf(prefs.getStringSet("repos", emptySet()).orEmpty().toSortedSet()) }
     val channels = remember { mutableStateMapOf<String, AppFeeds.Channel>() }
-    fun channel(id: String) = channels[id] ?: AppFeeds.Channel.entries.firstOrNull {
-        it.name == prefs.getString("channel:$id", null)
-    } ?: AppFeeds.Channel.Stable
+    fun channel(id: String) = channels[id] ?: WatchChecks.channel(prefs, id)
     val staged by AppUpdates.results.collectAsState()
     val transfers by TransferManager.queue.rows.collectAsState()
     var refresh by remember { mutableIntStateOf(0) }
@@ -81,10 +79,11 @@ internal fun AppUpdatesTool() {
         val abis = android.os.Build.SUPPORTED_ABIS.toList()
         val options = repos.mapNotNull { id ->
             val release = results[id] ?: return@mapNotNull null
+            if (WatchChecks.age(prefs,id,release) > 0L) return@mapNotNull null
             if (WatchChecks.blocked(prefs, id, UpdateBatch.key(release)) != null) return@mapNotNull null
             if (id in errors || release.files.isEmpty() || staged[id]?.ready != null ||
                 transfers.any { it.title == "App update · $id" }) return@mapNotNull null
-            val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
+            val current = AppUpdates.matchInstalled(ctx,id)
             val preference = prefs.getString(variantKey(id), null)
             val matched = WatchTools.matched(release, preference)
             val proposed = if (preference != null && matched == null) null else UpdateBatch.choose(release, abis, matched)
@@ -110,7 +109,7 @@ internal fun AppUpdatesTool() {
         scope.launch {
             try {
                 val existing = repos.associateWith { channel(it) }
-                preview = withContext(Dispatchers.IO) { WatchImport.review(read(), existing) }
+                preview = withContext(Dispatchers.IO) { AppFeeds.preview(read(), existing) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: StackOverflowError) {
@@ -132,7 +131,7 @@ internal fun AppUpdatesTool() {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
                         if (githubLimited && ReleaseSources.normalize(WatchImport.source(id)) == null)
-                            throw AppFeeds.CheckError("GitHub access limited. Try again later.")
+                            throw AppFeeds.CheckError("GitHub access limited. Try again later.", true)
                         val selected = channel(id)
                         results[id] = WatchChecks.check(prefs, id, selected)
                         errors.remove(id)
@@ -140,11 +139,11 @@ internal fun AppUpdatesTool() {
                         throw e
                     } catch (e: AppFeeds.CheckError) {
                         errors[id] = e.reason
-                        prefs.edit().putString("failure:$id", e.reason).apply()
+                    WatchChecks.failure(prefs,id,e.reason,e.stop)
                         if (e.stop) githubLimited = true
                     } catch (_: Exception) {
                         errors[id] = "Could not read release. Check connection or try later."
-                        prefs.edit().putString("failure:$id", errors[id]).apply()
+                    WatchChecks.failure(prefs,id,errors[id].orEmpty())
                     }
                 }
                 message = "Checked ${ids.size} · ${ids.count { it in errors }} unavailable"
@@ -184,45 +183,15 @@ internal fun AppUpdatesTool() {
     }) { health = false }
     backups?.let { id -> BackupOptions(id) { backups = null; profileRefresh++ } }
     if (syncing) SyncPanel(repos.associateWith { channel(it) }, { merged ->
-        val edit = prefs.edit()
-        // Migrate from a snapshot before publishing any preference changes. Both IDs can change at once.
-        val profiles = BeforeUpdate.prefs(ctx)
-        val profileEdit = profiles.edit()
-        val changed = repos.filter { merged[it] != channel(it) }.associateWith { channel(it) }
-        for (id in changed.keys) {
-            profileEdit.remove("data:$id").remove("paths:$id").remove("last:$id")
-            edit.remove("filter:$id").remove("invert:$id").remove("pin:$id").remove("skip:$id")
-                .remove("importPkg:$id").remove("pinnedPackage:$id").remove("channel:$id")
-            AppUpdates.forgetTrust(ctx, id)
-            WatchChecks.forget(prefs, id)
+        val old = repos.associateWith { channel(it) }
+        com.shigarui.sorted.data.WatchStore.migrate(ctx, old, merged)
+        for (id in old.keys + merged.keys) if (old[id] != merged[id]) {
             channels.remove(id)
+            merged[id]?.let { channels[id] = it }
             results.remove(id)
             errors.remove(id)
             seen.remove(id)
         }
-        for ((id, oldChannel) in changed) {
-            val moved = merged.entries.firstOrNull { (key, ch) ->
-                WatchImport.source(key) == WatchImport.source(id) && ch == oldChannel
-            }?.key ?: continue
-            profileEdit.putBoolean("data:$moved", profiles.getBoolean("data:$id", false))
-            profileEdit.putStringSet("paths:$moved", profiles.getStringSet("paths:$id", emptySet())?.toSet())
-            profileEdit.putString("last:$moved", profiles.getString("last:$id", null))
-            for (key in listOf("filter", "pin", "skip", "importPkg", "pinnedPackage"))
-                edit.putString("$key:$moved", prefs.getString("$key:$id", null))
-            edit.putBoolean("invert:$moved", prefs.getBoolean("invert:$id", false))
-        }
-        profileEdit.apply()
-        for ((id, next) in merged) {
-            if (id !in repos || id in changed || channel(id) != next) {
-                WatchChecks.forget(prefs, id)
-                channels[id] = next
-                edit.putString("channel:$id", next.name)
-                results.remove(id)
-                errors.remove(id)
-                seen.remove(id)
-            }
-        }
-        edit.apply()
         save(merged.keys)
         syncing = false
         readyOnly = false
@@ -332,7 +301,7 @@ internal fun AppUpdatesTool() {
                 val stagedResult = staged[id]
                 val ready = stagedResult?.ready
                 val current = remember(id, ready, refresh, release) {
-                    AppUpdates.installed(ctx, ready?.identity?.pkg ?: AppUpdates.expected(ctx, id))
+                if (ready != null) AppUpdates.installed(ctx, ready.identity.pkg) else AppUpdates.matchInstalled(ctx,id)
                 }
                 val backupOn = remember(id, profileRefresh) {
                     val p = BeforeUpdate.prefs(ctx)
@@ -348,13 +317,20 @@ internal fun AppUpdatesTool() {
                 HorizontalDivider()
                 Text(WatchImport.label(id, channel(id)), color = Pal.Text, style = MaterialTheme.typography.titleMedium)
                 if (current != null) Text("Installed · ${current.pkg} · ${current.version} (${current.code})", color = Pal.Text)
+            if (release != null) {
+                val wait = WatchChecks.age(prefs,id,release)
+                if (wait > 0) Text("Age hold · " + ((wait+3599999)/3600000) + "h remaining", color = Pal.Gold)
+                if (prefs.getString("manifestKey:$id",null) == releaseKey)
+                    Text("APK metadata (unverified) · " + prefs.getString("manifestPkg:$id","") + " · " +
+                        prefs.getString("manifestName:$id","") + " (" + prefs.getLong("manifestCode:$id",0) + ")", color = Pal.Silver)
+            }
                 if (pending != null) Text("${pending.phase.label} · ${pending.progress.percent}% · Files queue", color = Pal.Mint)
                 stagedResult?.error?.let { Text(it, color = Pal.Coral) }
                 errors[id]?.let { Text(it, color = Pal.Coral) }
                 if (release != null) {
                     val status = when (previous) {
                         null -> "Release"
-                        remember(release) { UpdateBatch.key(release) } -> "Seen"
+                        releaseKey -> "Seen"
                         else -> "Release changed"
                     }
                     val comparison = WatchChecks.compare(prefs, id, release, current)
@@ -376,13 +352,8 @@ internal fun AppUpdatesTool() {
                     TextButton(enabled = !locked, onClick = { removing = !removing }) { Text(if (removing) "Keep" else "Remove") }
                     if (removing) TextButton(enabled = !locked, onClick = {
                         save(repos - id)
-                        prefs.edit().remove(id).remove("channel:$id").remove("pin:$id").remove("skip:$id")
-                            .remove("pinnedPackage:$id").remove("filter:$id").remove("invert:$id")
-                            .remove("importPkg:$id").remove("codeKey:$id").apply()
-                        WatchChecks.forget(prefs, id)
+                        com.shigarui.sorted.data.WatchStore.purge(ctx, id)
                         channels.remove(id)
-                        BeforeUpdate.prefs(ctx).edit().remove("data:$id").remove("paths:$id").remove("last:$id").apply()
-                        AppUpdates.forgetTrust(ctx, id)
                         errors.remove(id)
                         results.remove(id)
                         seen.remove(id)
@@ -509,6 +480,8 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
     Text("Verified APK · ${ready.asset.name}", color = Pal.Mint)
     Text("${candidate.pkg} · ${candidate.version} (${candidate.code})", color = Pal.Text)
     Text("Signer SHA-256 · ${candidate.signer}", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+    if (candidate.rotates(current?.signer) || candidate.rotates(AppUpdates.prefs(ctx).getString("sign:$id", null)))
+        Text("Publisher rotated signing key (verified lineage)", color = Pal.Mint)
     if (reason != null) Text(reason, color = Pal.Gold)
     else {
         Text(if (current == null) "No visible installed copy. Confirm the package and fingerprint with the publisher before trusting it."
@@ -526,6 +499,7 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
                             try {
                                 withContext(Dispatchers.IO) { BeforeUpdate.run(ctx, id, candidate.pkg) }
                             } catch (e: CancellationException) { throw e }
+                        catch (e: BeforeUpdate.AccessError) { notice = e.message.orEmpty(); return@launch }
                             catch (_: Exception) {
                                 notice = "Installation stopped. Check backup folder access, available space and contents."
                                 return@launch

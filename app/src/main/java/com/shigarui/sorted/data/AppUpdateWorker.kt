@@ -11,6 +11,8 @@ import androidx.work.*
 import com.shigarui.sorted.MainActivity
 import com.shigarui.sorted.R
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.WatchTools
+import com.shigarui.sorted.storage.RemoteApkManifest
 import com.shigarui.sorted.games.WatchImport
 import com.shigarui.sorted.games.VersionRules
 import com.shigarui.sorted.games.ReleaseSources
@@ -44,7 +46,7 @@ internal object WatchChecks {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "App release alerts", NotificationManager.IMPORTANCE_DEFAULT))
             val network = if (unmetered) NetworkType.UNMETERED else NetworkType.CONNECTED
             val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(hours.toLong(), TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build()).build()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).setRequiresCharging(prefs.getBoolean("charging",false)).build()).build()
             wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request)
         }
         revision.update { it + 1 }
@@ -56,11 +58,22 @@ internal object WatchChecks {
     fun blocked(p: SharedPreferences, id: String, key: String?): String? =
         VersionRules.blocked(p.getString("pin:$id", null), p.getString("skip:$id", null), key)
 
+    fun age(p: SharedPreferences, id: String, release: AppFeeds.Release) =
+        WatchTools.remaining(release.publishedMs, p.getInt("minAgeDays:$id",p.getInt("minAgeDays",0)))
+
+    @Synchronized fun failure(p: SharedPreferences, id: String, reason: String, limited: Boolean = false) {
+        p.edit().putString("failure:$id",reason)
+            .putInt("failCount:$id",WatchTools.failureCount(p.getInt("failCount:$id",0),limited)).apply()
+    }
+
     fun compare(p: SharedPreferences, id: String, release: AppFeeds.Release, current: com.shigarui.sorted.games.UpdatePolicy.Identity?): Int? {
         if (current == null) return null
         if (release.files.size == 1 && p.getString("codeKey:$id", null) == UpdateBatch.key(release) &&
             p.getString("codeAsset:$id", null) == release.files.single().name && p.contains("code:$id"))
             return p.getLong("code:$id", 0L).compareTo(current.code)
+        if (p.getString("manifestPkg:$id",null) == current.pkg &&
+            p.getString("manifestKey:$id",null) == UpdateBatch.key(release))
+            return p.getLong("manifestCode:$id",0).compareTo(current.code)
         return VersionRules.compare(release.tag, current.version)
     }
 
@@ -68,21 +81,37 @@ internal object WatchChecks {
         p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
 
     fun forget(p: SharedPreferences, id: String) {
-        p.edit().remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
+        p.edit().remove("latestKey:$id").remove("skippedNewer:$id").remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
     }
 
     suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
         withContext(Dispatchers.IO) {
-            val raw = AppFeeds.latest(WatchImport.source(id), channel)
+            val pattern = p.getString("filter:$id", null)
+            val invert = p.getBoolean("invert:$id", false)
+            val result = AppFeeds.latest(WatchImport.source(id), channel) { name ->
+                pattern.isNullOrBlank() || WatchImport.matches(name, pattern) != invert
+            }
+            val key = UpdateBatch.key(result)
+            val variant = p.getString("variant:$channel:$id",null)
+            val choice = variant?.let { WatchTools.matched(result,it) }
+            val asset = if (variant != null && choice == null) null else UpdateBatch.choose(result, android.os.Build.SUPPORTED_ABIS.toList(), choice)
+            val cached = asset != null && p.getString("manifestKey:$id",null) == key && p.getString("manifestAsset:$id",null) == asset.name
+            val hint = if (asset == null || cached) null else kotlinx.coroutines.withTimeoutOrNull(20000L) {
+                RemoteApkManifest.read(asset.url, WatchImport.source(id))
+            }
             lock.withLock {
-                val filter = p.getString("filter:$id", null)
-                val result = if (filter.isNullOrBlank()) raw else raw.copy(files = raw.files.filter {
-                    WatchImport.matches(it.name, filter) != p.getBoolean("invert:$id", false)
-                })
                 ensureActive()
                 if (id in p.getStringSet("repos", emptySet()).orEmpty() && channel(p, id) == channel) {
                     val json = UpdateBatch.encode(result)
-                    val edit = p.edit().remove("failure:$id").putLong("success:$id", System.currentTimeMillis())
+                    val edit = p.edit().remove("failCount:$id").remove("failure:$id").putLong("success:$id", System.currentTimeMillis())
+                    .putString("latestKey:$id", UpdateBatch.key(result)).putInt("skippedNewer:$id", result.skippedNewer)
+                if (!cached) {
+                    edit.remove("manifestPkg:$id").remove("manifestCode:$id").remove("manifestKey:$id")
+                        .remove("manifestName:$id").remove("manifestAsset:$id")
+                    if (hint != null) edit.putString("manifestPkg:$id", hint.pkg).putLong("manifestCode:$id",hint.code)
+                        .putString("manifestKey:$id",key).putString("manifestName:$id",hint.name)
+                        .putString("manifestAsset:$id", asset?.name)
+                }
                     if (json.length <= 32768) edit.putString("release:$id", json) else edit.remove("release:$id")
                     if (p.getLong(id, -1) == result.id && !p.contains("seen:$id"))
                         edit.putString("seen:$id", UpdateBatch.key(result))
@@ -135,17 +164,17 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             val channel = WatchChecks.channel(p, id)
             try {
                 val r = WatchChecks.check(p, id, channel)
-                val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
+                val current = AppUpdates.matchInstalled(ctx,id)
                 val key = UpdateBatch.key(r)
-                if (r.files.isNotEmpty() && WatchChecks.blocked(p, id, key) == null &&
+                if (WatchChecks.age(p,id,r) == 0L && r.files.isNotEmpty() && WatchChecks.blocked(p, id, key) == null &&
                     (WatchChecks.compare(p, id, r, current) ?: 1) > 0 &&
-                    key != p.getString("seen:$id", null) && key != p.getString("alert:$id", null)) alerts[id] = key
+                    UpdateBatch.alert(key, p.getString("seen:$id", null), p.getString("alert:$id", null), r.tag, null)) alerts[id] = key
                 count++
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 failed++
-                p.edit().putString("failure:$id", (e as? AppFeeds.CheckError)?.reason ?: "Background check failed").apply()
+                WatchChecks.failure(p,id,(e as? AppFeeds.CheckError)?.reason ?: "Background check failed", e is AppFeeds.CheckError && e.stop)
                 if (e is AppFeeds.CheckError && e.stop) githubLimited = true
             }
         }
@@ -153,7 +182,7 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val remaining = p.getStringSet("repos", emptySet()).orEmpty()
         WatchChecks.notify(ctx, alerts.filter { (id, key) ->
             id in remaining && WatchChecks.blocked(p, id, key) == null && p.getString("seen:$id", null) != key &&
-                WatchChecks.cached(p, id)?.let { UpdateBatch.key(it) } == key
+                p.getString("latestKey:$id", null) == key
         })
         p.edit().putLong("lastCheck", System.currentTimeMillis())
             .putString("lastResult", "$count checked · $failed failed · ${ids.size - count - failed} skipped").apply()

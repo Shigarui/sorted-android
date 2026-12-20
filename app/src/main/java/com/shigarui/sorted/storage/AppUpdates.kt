@@ -32,7 +32,7 @@ internal object AppUpdates {
     }
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
     private fun fingerprint(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("update_identities", Context.MODE_PRIVATE)
+    internal fun prefs(ctx: Context) = ctx.getSharedPreferences("update_identities", Context.MODE_PRIVATE)
     fun forgetTrust(ctx: Context, id: String) {
         prefs(ctx).edit().remove(id).remove("sign:$id").apply()
         clear(id)
@@ -44,6 +44,20 @@ internal object AppUpdates {
             ReleaseSources.PSP -> "org.ppsspp.ppsspp"
             else -> prefs(ctx).getString(id, null) ?: WatchChecks.prefs(ctx).getString("importPkg:$id", null)
         }
+    private val packages = mapOf(
+        ReleaseSources.RETRO to listOf("com.retroarch.aarch64","com.retroarch","com.retroarch.ra32"),
+        "azahar-emu/azahar" to listOf("org.azahar_emu.azahar","io.github.lime3ds.android"),
+        "flyinghead/flycast" to listOf("com.flycast.emulator"),
+        "rafaelvcaetano/melonds-android" to listOf("me.magnum.melonds"),
+        "skylersaleh/skyemu" to listOf("com.sky.SkyEmu")
+    )
+    fun matchInstalled(ctx: Context, id: String): Identity? {
+        expected(ctx,id)?.let { return installed(ctx,it) }
+        val hint = WatchChecks.prefs(ctx).getString("manifestPkg:$id",null)
+        val options = packages[WatchImport.source(id)]
+        if (hint != null && (options == null || hint in options)) installed(ctx,hint)?.let { return it }
+        return options?.firstNotNullOfOrNull { installed(ctx,it) }
+    }
 
     @Suppress("DEPRECATION")
     fun installed(ctx: Context, pkg: String?): Identity? {
@@ -52,7 +66,9 @@ internal object AppUpdates {
             val info = ctx.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
             val certs = info.signingInfo?.apkContentsSigners.orEmpty()
             Identity(pkg, info.longVersionCode, info.versionName.orEmpty(),
-                certs.map { fingerprint(it.toByteArray()) }.sorted().joinToString(", "))
+                certs.map { fingerprint(it.toByteArray()) }.sorted().joinToString(", "),
+                if (certs.size == 1) info.signingInfo?.signingCertificateHistory.orEmpty()
+                    .map { fingerprint(it.toByteArray()) }.toSet() else emptySet())
         } catch (_: PackageManager.NameNotFoundException) { null }
     }
 
@@ -84,15 +100,22 @@ internal object AppUpdates {
             val dir = File(ctx.cacheDir, "app-updates").apply { mkdirs() }
             dir.listFiles()?.filter { it.extension in setOf("apk", "part") && it.lastModified() < System.currentTimeMillis() - 86400000L }
                 ?.forEach { it.delete() }
-            if (asset.size !in 1..2147483648L || dir.usableSpace < asset.size + 33554432L)
+            val key = fingerprint(listOf(job.repo, job.releaseKey, asset.name, asset.url, asset.size, asset.digest)
+                .joinToString("\u0000").toByteArray())
+            val file = File(dir, "$key.part")
+            if (file.length() >= asset.size) file.delete()
+            if (asset.size !in 1..2147483648L || dir.usableSpace < asset.size - file.length() + 33554432L)
                 throw Refused("Check free space and APK size (2 GiB maximum)")
-            val file = File.createTempFile("update-", ".part", dir)
+            clear(job.repo)
             temp = file
-            val hash = fetch(job, file, ticket)
+            val hash = try { fetch(job, file, ticket) } catch (e: java.io.IOException) {
+                if (ticket.phase != QueuePhase.CANCELLING && file.length() in 1 until asset.size) temp = null
+                throw e
+            }
             if (asset.digest.isNotBlank() && !asset.digest.equals("sha256:$hash", true))
                 throw Refused("Release checksum mismatch")
             ticket.report(TransferProgress(0, 1, currentName = asset.name, phase = "Verifying APK"))
-            val complete = File(dir, file.nameWithoutExtension + ".apk")
+            val complete = File(dir, "$key.apk")
             check(file.renameTo(complete))
             temp = complete
             val identity = verify(ctx, complete)
@@ -108,54 +131,79 @@ internal object AppUpdates {
             results.update { it + (job.repo to Result(Ready(complete, identity, hash, asset, job.releaseKey))) }
             temp = null
         } catch (e: CancellationException) {
+            results.update { it - job.repo }
             throw e
         } catch (_: LinkageError) {
             results.update { it + (job.repo to Result(error = "Signature verification unsupported on this device")) }
         } catch (e: Exception) {
+            if (ticket.phase == QueuePhase.CANCELLING) { results.update { it - job.repo }; throw CancellationException("Cancelled") }
             val failure = (e as? Refused)?.why ?: "Download or APK verification failed. Retry on a stable connection."
             results.update { it + (job.repo to Result(error = failure)) }
         } finally { temp?.delete() }
     }
 
-    internal fun fetch(job: UpdateJob, file: File, ticket: QueueTicket): String {
+    internal fun fetch(job: UpdateJob, file: File, ticket: QueueTicket, client: okhttp3.Call.Factory = http): String {
         val asset = job.asset
         var url = asset.url.toHttpUrl()
-        val digest = MessageDigest.getInstance("SHA-256")
-        repeat(5) { hop ->
-            if (!UpdatePolicy.allowed(url, WatchImport.source(job.repo), hop == 0)) throw Refused("Unrecognized download host or path")
-            ticket.checkpoint()
-            val call = http.newCall(Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity").build())
+        var offset = file.length().takeIf { it in 1 until asset.size } ?: 0L
+        var hops = 0
+        while (hops <= 5) {
+            if (!UpdatePolicy.allowed(url, WatchImport.source(job.repo), hops == 0)) throw Refused("Unrecognized download host or path")
+            val request = Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity")
+            if (offset > 0) request.header("Range","bytes=$offset-")
+            val call = client.newCall(request.build())
             ticket.networkCall = call
-            ticket.checkpoint()
-            call.execute().use { response ->
-                if (response.isRedirect) {
-                    url = checkNotNull(url.resolve(checkNotNull(response.header("Location"))))
-                    return@use
-                }
-                if (response.code != 200) throw Refused("Download returned HTTP ${response.code}")
-                val input = checkNotNull(response.body).byteStream()
-                var count = 0L
-                var last = 0L
-                file.outputStream().use { out ->
+            try {
+                ticket.checkpoint()
+                call.execute().use { response ->
+                    if (response.isRedirect) {
+                        url = checkNotNull(url.resolve(checkNotNull(response.header("Location"))))
+                        hops++
+                        return@use
+                    }
+                    if (offset > 0 && (response.code == 416 || response.code == 206 &&
+                        response.header("Content-Range") != "bytes $offset-" + (asset.size-1) + "/" + asset.size)) {
+                        offset = 0
+                        file.outputStream().close()
+                        return@use
+                    }
+                    if (response.code == 200) offset = 0
+                    else if (response.code != 206 || offset == 0L) throw Refused("Download returned HTTP " + response.code)
+                    val input = checkNotNull(response.body).byteStream()
+                    var count = offset
+                    var last = 0L
                     val buf = ByteArray(128 * 1024)
-                    while (true) {
-                        ticket.checkpoint()
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        count += n
-                        if (count > asset.size) throw Refused("APK exceeds release size")
-                        digest.update(buf, 0, n)
-                        out.write(buf, 0, n)
-                        val now = System.nanoTime() / 1_000_000L
-                        if (now - last >= 150 || count == asset.size) {
-                            ticket.report(TransferProgress(0, 1, count, asset.size, currentName = asset.name))
-                            last = now
+                    java.io.FileOutputStream(file, offset > 0).use { out ->
+                        while (true) {
+                            ticket.checkpoint()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            count += n
+                            if (count > asset.size) throw Refused("APK exceeds release size")
+                            out.write(buf, 0, n)
+                            val now = System.nanoTime()/1000000L
+                            if (now-last >= 150 || count == asset.size) {
+                                ticket.report(TransferProgress(0,1,count,asset.size,currentName = asset.name))
+                                last = now
+                            }
                         }
                     }
+                    if (count != asset.size || file.length() != asset.size) throw java.io.IOException("Incomplete APK")
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { full ->
+                        while (true) {
+                            ticket.checkpoint()
+                            val n = full.read(buf)
+                            if (n < 0) break
+                            digest.update(buf,0,n)
+                        }
+                    }
+                    return digest.digest().hex()
                 }
-                if (count != asset.size) throw Refused("Incomplete APK")
-                return digest.digest().hex()
-            }
+            } catch (e: java.io.IOException) {
+                if (ticket.phase == QueuePhase.CANCELLING) throw CancellationException("Cancelled")
+                throw e
+            } finally { ticket.networkCall = null }
         }
         throw Refused("Too many redirects")
     }
@@ -173,8 +221,14 @@ internal object AppUpdates {
                 .filter { it.startsWith("lib/") && it.endsWith(".so") }.map { it.split('/')[1] }.toSet()
             if (abis.isNotEmpty() && Build.SUPPORTED_ABIS.none { it in abis }) throw Refused("Incompatible CPU architecture")
         }
+        val lineage = result.signingCertificateLineage
+        val history = if ((result.isVerifiedUsingV3Scheme || result.isVerifiedUsingV31Scheme) &&
+            result.signerCertificates.size == 1 && lineage != null &&
+            lineage.isCertificateLatestInLineage(result.signerCertificates.single()))
+            lineage.certificatesInLineage.map { fingerprint(it.encoded) }.toSet() else emptySet()
         return Identity(info.packageName, info.longVersionCode, info.versionName.orEmpty(),
-            result.signerCertificates.map { fingerprint(it.encoded) }.sorted().joinToString(", "))
+            result.signerCertificates.map { fingerprint(it.encoded) }.sorted().joinToString(", "),
+            history, history.size > 1)
     }
 
     // Recheck bytes and installed state after review, just before the Android prompt.
