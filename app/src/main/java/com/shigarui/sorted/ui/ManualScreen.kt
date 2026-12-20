@@ -410,7 +410,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "ROM Fix-ups & Header Checks",
-                    "N64 byte-swapped or little-endian dumps → .z64, interleaved Mega Drive .smd → .md, removing SNES/PC Engine copier headers, trimming DS ROMs. Header checks say whether N64, SNES, Mega Drive and DS ROMs match the checksum in their own header.",
+                    "N64 byte-swapped or little-endian dumps → .z64, interleaved Mega Drive .smd → .md, removing SNES/PC Engine copier headers, trimming DS ROMs. Sorted streams each fix-up and verifies the temporary file before replacing the original. Leave enough space for the output alongside the original. Header checks say whether N64, SNES, Mega Drive and DS ROMs match the checksum in their own header.",
                 ),
                 ManualEntry(
                     "RetroAchievements Check",

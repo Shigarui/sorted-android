@@ -23,6 +23,66 @@ import java.io.File
 import java.util.zip.ZipFile
 
 class GamesTest {
+    @Test fun streamN64BothOrdersAcrossChunks() {
+        for (word in listOf(2, 4)) {
+            val data = ByteArray(262148) { (it * 31).toByte() }
+            byteArrayOf(0x80.toByte(), 0x37, 0x12, 0x40).copyInto(data)
+            val swapped = data.clone()
+            for (i in swapped.indices step word) swapped.reverse(i, i + word)
+            val src = File.createTempFile("order", if (word == 2) ".v64" else ".n64")
+            val dst = File(src.parentFile, src.nameWithoutExtension + ".z64")
+            try {
+                src.writeBytes(swapped)
+                assertEquals(RomTools.checkN64(swapped), RomTools.checkHeader(src))
+                assertEquals(dst, RomTools.apply(src, RomTools.Fix.N64_TO_Z64))
+                assertTrue(data.contentEquals(dst.readBytes()))
+            } finally { src.delete(); dst.delete() }
+        }
+    }
+
+    @Test fun streamSmdIncludesLastBlockAndChecksDecodedData() {
+        val data = ByteArray(512 + 17 * 16384) { (it * 13 + it / 8192).toByte() }
+        data[8] = 0xaa.toByte()
+        data[9] = 0xbb.toByte()
+        val expected = RomTools.smdToMd(data)
+        val src = File.createTempFile("interleaved", ".smd")
+        val dst = File(src.parentFile, src.nameWithoutExtension + ".md")
+        try {
+            src.writeBytes(data)
+            assertEquals(RomTools.checkMd(expected), RomTools.checkHeader(src))
+            RomTools.apply(src, RomTools.Fix.SMD_TO_MD)
+            assertTrue(expected.contentEquals(dst.readBytes()))
+            assertEquals(RomTools.checkMd(expected), RomTools.checkHeader(dst))
+        } finally { src.delete(); dst.delete() }
+    }
+
+    @Test fun copierHeaderScanAndStripAcrossChunks() {
+        val data = ByteArray(384 * 1024) { (it / 257).toByte() }
+        byteArrayOf(-1, -1, 0, 0).copyInto(data, 0x7fdc)
+        val src = File.createTempFile("copier", ".smc")
+        try {
+            src.writeBytes(ByteArray(512) + data)
+            assertEquals(RomTools.checkSnes(data), RomTools.checkHeader(src))
+            RomTools.apply(src, RomTools.Fix.STRIP_COPIER)
+            assertTrue(data.contentEquals(src.readBytes()))
+            assertEquals(RomTools.checkSnes(data), RomTools.checkHeader(src))
+        } finally { src.delete() }
+    }
+
+    @Test fun rejectMisalignedConversionsBeforeReplacingSource() {
+        for ((ext, fix) in listOf("v64" to RomTools.Fix.N64_TO_Z64, "smd" to RomTools.Fix.SMD_TO_MD,
+            "smc" to RomTools.Fix.STRIP_COPIER)) {
+            val src = File.createTempFile("truncated", ".$ext")
+            val data = ByteArray(131073)
+            byteArrayOf(0x37, 0x80.toByte(), 0x40, 0x12).copyInto(data)
+            try {
+                src.writeBytes(data)
+                assertTrue(runCatching { RomTools.apply(src, fix) }.exceptionOrNull() is java.io.IOException)
+                assertTrue(data.contentEquals(src.readBytes()))
+            } finally { src.delete() }
+        }
+    }
+
     @Test fun trimDsStreamsAcrossChunksAndPreservesSignature() {
         val file = File.createTempFile("trim", ".nds")
         try {

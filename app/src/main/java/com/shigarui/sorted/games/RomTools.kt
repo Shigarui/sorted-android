@@ -2,6 +2,7 @@ package com.shigarui.sorted.games
 
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.zip.CRC32
 
 /**
@@ -22,11 +23,16 @@ object RomTools {
 
     /** Converts any N64 byte order to big-endian (.z64) in place in [data]. */
     fun toZ64(data: ByteArray): ByteArray {
-        when (n64Order(data)) {
-            N64Order.V64 -> { var i = 0; while (i + 1 < data.size) { val t = data[i]; data[i] = data[i + 1]; data[i + 1] = t; i += 2 } }
+        normalize(data, data.size, n64Order(data))
+        return data
+    }
+
+    private fun normalize(data: ByteArray, size: Int, order: N64Order) {
+        when (order) {
+            N64Order.V64 -> { var i = 0; while (i + 1 < size) { val t = data[i]; data[i] = data[i + 1]; data[i + 1] = t; i += 2 } }
             N64Order.N64 -> {
                 var i = 0
-                while (i + 3 < data.size) {
+                while (i + 3 < size) {
                     val a = data[i]; val b = data[i + 1]
                     data[i] = data[i + 3]; data[i + 1] = data[i + 2]; data[i + 2] = b; data[i + 3] = a
                     i += 4
@@ -35,7 +41,6 @@ object RomTools {
             N64Order.Z64 -> {}
             N64Order.UNKNOWN -> throw IOException("Not an N64 ROM")
         }
-        return data
     }
 
     // ---------------------------------------------------------------- Mega Drive SMD -> MD
@@ -49,15 +54,15 @@ object RomTools {
         val body = data.size - 512
         if (body <= 0 || body % 16384 != 0) throw IOException("Not an SMD dump")
         val out = ByteArray(body)
-        for (block in 0 until body / 16384) {
-            val src = 512 + block * 16384
-            val dst = block * 16384
-            for (i in 0 until 8192) {
-                out[dst + i * 2 + 1] = data[src + i]
-                out[dst + i * 2] = data[src + 8192 + i]
-            }
-        }
+        for (dst in 0 until body step 16384) decodeBlock(data, dst + 512, out, dst)
         return out
+    }
+
+    private fun decodeBlock(data: ByteArray, src: Int, out: ByteArray, dst: Int) {
+        for (i in 0 until 8192) {
+            out[dst + i * 2 + 1] = data[src + i]
+            out[dst + i * 2] = data[src + 8192 + i]
+        }
     }
 
     // ---------------------------------------------------------------- copier headers
@@ -70,7 +75,7 @@ object RomTools {
     // ---------------------------------------------------------------- DS trim
 
     /** Trimmed size of a DS ROM: the "used ROM size" in the header (+ 0x88 bytes of RSA signature when present). */
-    private fun ndsTrimmedSize(input: java.io.RandomAccessFile): Long {
+    private fun ndsTrimmedSize(input: RandomAccessFile): Long {
         val size = input.length()
         if (size < 0x200) throw IOException("Not a DS ROM")
         input.seek(0x80)
@@ -80,37 +85,80 @@ object RomTools {
         return if (used + 0x88 <= size && input.read() == 97 && input.read() == 99) used + 0x88 else used
     }
 
-    // Compare the completed copy byte for byte before handing the original to Trash.
-    private fun trimDs(f: File, tmp: File) {
+    // A multiple of both the SMD block and the N64 word. Only the final read can be short.
+    private const val CHUNK = 128 * 1024
+
+    private fun RandomAccessFile.hasSmdHeader(): Boolean {
+        if (length() <= 512 || (length() - 512) % 16384 != 0L) return false
+        seek(8)
+        return readUnsignedShort() == 0xAABB
+    }
+
+    private fun RandomAccessFile.chunks(
+        start: Long, length: Long, smd: Boolean = false, handle: (ByteArray, Int) -> Unit,
+    ) {
+        seek(start)
+        val buf = ByteArray(CHUNK)
+        val decoded = if (smd) ByteArray(CHUNK) else null
+        var left = length
+        while (left > 0) {
+            val n = minOf(left, CHUNK.toLong()).toInt()
+            readFully(buf, 0, n)
+            if (decoded != null) {
+                for (i in 0 until n step 16384) decodeBlock(buf, i, decoded, i)
+            }
+            handle(decoded ?: buf, n)
+            left -= n
+        }
+    }
+
+    private fun writeVerified(f: File, tmp: File, fix: Fix) {
         val modified = f.lastModified()
-        java.io.RandomAccessFile(f, "r").use { src ->
+        RandomAccessFile(f, "r").use { src ->
             val originalSize = src.length()
-            val length = ndsTrimmedSize(src)
-            if (length >= originalSize) throw IOException("Nothing to trim")
-            val buf = ByteArray(128 * 1024)
-            val check = ByteArray(buf.size)
-            fun chunks(handle: (Int) -> Unit) {
-                src.seek(0)
-                var left = length
-                while (left > 0) {
-                    val n = minOf(left, buf.size.toLong()).toInt()
-                    src.readFully(buf, 0, n)
-                    handle(n)
-                    left -= n
+            val smd = fix == Fix.SMD_TO_MD
+            val start = if (smd || fix == Fix.STRIP_COPIER) 512L else 0L
+            val length = when (fix) {
+                Fix.TRIM_NDS -> ndsTrimmedSize(src).also {
+                    if (it >= originalSize) throw IOException("Nothing to trim")
+                }
+                Fix.STRIP_COPIER -> {
+                    if (!hasCopierHeader(originalSize)) throw IOException("No copier header")
+                    originalSize - start
+                }
+                Fix.SMD_TO_MD -> {
+                    if (!src.hasSmdHeader()) throw IOException("Not an SMD dump")
+                    originalSize - start
+                }
+                Fix.N64_TO_Z64 -> originalSize
+            }
+            // Detect once from the first word. Later chunks contain arbitrary game data.
+            val order = if (fix == Fix.N64_TO_Z64) {
+                n64Order(ByteArray(4).also { src.readFully(it) }).also {
+                    val word = if (it == N64Order.V64) 2 else 4
+                    if (it == N64Order.UNKNOWN || length % word != 0L) throw IOException("Invalid N64 dump")
+                }
+            } else null
+            fun transform(handle: (ByteArray, Int) -> Unit) {
+                src.chunks(start, length, smd) { bytes, n ->
+                    if (order != null) normalize(bytes, n, order)
+                    handle(bytes, n)
                 }
             }
             tmp.outputStream().use { out ->
-                chunks { out.write(buf, 0, it) }
+                transform { bytes, n -> out.write(bytes, 0, n) }
                 out.fd.sync()
             }
-            java.io.RandomAccessFile(tmp, "r").use { copy ->
-                if (copy.length() != length) throw IOException("Unexpected trim length")
-                chunks { n ->
+            // Replay the transform and compare every byte before releasing the original.
+            RandomAccessFile(tmp, "r").use { copy ->
+                if (copy.length() != length) throw IOException("Unexpected output length")
+                val check = ByteArray(CHUNK)
+                transform { bytes, n ->
                     copy.readFully(check, 0, n)
-                    if (!java.util.Arrays.equals(buf, 0, n, check, 0, n)) throw IOException("Trim verification failed")
+                    if (!java.util.Arrays.equals(bytes, 0, n, check, 0, n)) throw IOException("Verification failed")
                 }
             }
-            if (f.length() != originalSize || f.lastModified() != modified) throw IOException("Original changed during trim")
+            if (f.length() != originalSize || f.lastModified() != modified) throw IOException("Original changed during fix-up")
         }
     }
 
@@ -119,47 +167,80 @@ object RomTools {
     data class Check(val console: String, val ok: Boolean?, val detail: String)
 
     /** SNES: 16-bit sum of all bytes (mirroring the last part up to a power of two), and its complement. */
-    fun snesChecksum(rom: ByteArray): Int {
-        var size = 1
-        while (size < rom.size) size = size shl 1
-        if (size == rom.size) return rom.sumOf { it.toInt() and 0xFF } and 0xFFFF
-        // Not a power of two: the part above the largest power of two is repeated to fill the gap
-        val base = size shr 1
-        var sum = 0L
-        for (i in 0 until base) sum += rom[i].toInt() and 0xFF
-        val rest = rom.size - base
-        var restSum = 0L
-        for (i in base until rom.size) restSum += rom[i].toInt() and 0xFF
-        sum += restSum * (base / rest)
-        return (sum and 0xFFFF).toInt()
+    fun snesChecksum(rom: ByteArray): Int = snesSum(rom.size.toLong()) { start, length ->
+        var sum = 0
+        for (i in start.toInt() until (start + length).toInt()) sum += rom[i].toInt() and 255
+        sum and 0xffff
     }
 
-    /** Finds the SNES internal header (LoROM 0x7FC0, HiROM 0xFFC0, ExHiROM 0x40FFC0) where complement + checksum = 0xFFFF. */
-    fun checkSnes(rom: ByteArray): Check {
+    private fun snesSum(size: Long, sum: (Long, Long) -> Int): Int {
+        val base = java.lang.Long.highestOneBit(size)
+        val tail = size - base
+        val first = sum(0, base)
+        if (tail == 0L) return first
+        return (first + sum(base, tail) * (base / tail).toInt()) and 0xffff
+    }
+
+    private fun checksumResult(name: String, stored: Int, actual: Int) =
+        Check(name, actual == stored, if (actual == stored) "Checksum %04X matches".format(stored)
+            else "Header says %04X, ROM sums to %04X".format(stored, actual))
+
+    fun checkSnes(rom: ByteArray): Check =
+        checkSnes(rom.size.toLong(), { le16(rom, it) }) { snesChecksum(rom) }
+
+    private fun checkSnes(size: Long, word: (Int) -> Int, checksum: () -> Int): Check {
         for (base in intArrayOf(0x7FC0, 0xFFC0, 0x40FFC0)) {
-            if (rom.size < base + 0x20) continue
-            val complement = le16(rom, base + 0x1C)
-            val stored = le16(rom, base + 0x1E)
-            if ((complement xor stored) != 0xFFFF) continue
-            val actual = snesChecksum(rom)
-            return Check("SNES", actual == stored, if (actual == stored) "Checksum %04X matches".format(stored) else "Header says %04X, ROM sums to %04X".format(stored, actual))
+            if (size < base + 0x20) continue
+            val complement = word(base + 0x1C)
+            val stored = word(base + 0x1E)
+            if ((complement xor stored) == 0xFFFF) return checksumResult("SNES", stored, checksum())
         }
         return Check("SNES", null, "No valid internal header found")
     }
 
-    /** Mega Drive: 16-bit sum of the big-endian words from 0x200, stored at 0x18E. */
-    fun mdChecksum(rom: ByteArray): Int {
+    private fun RandomAccessFile.scanSnes(): Check {
+        val offset = if (hasCopierHeader(length())) 512L else 0L
+        val size = length() - offset
+        return checkSnes(size, { seek(offset + it); readUnsignedByte() or (readUnsignedByte() shl 8) }) {
+            snesSum(size) { start, count ->
+                var sum = 0
+                chunks(offset + start, count) { bytes, n ->
+                    for (i in 0 until n) sum += bytes[i].toInt() and 255
+                    sum = sum and 0xffff
+                }
+                sum
+            }
+        }
+    }
+
+    private fun beWord(data: ByteArray, i: Int) =
+        ((data[i].toInt() and 255) shl 8) or (data[i + 1].toInt() and 255)
+
+    /** Mega Drive checksum starts after the header, even for de-interleaved SMD blocks. */
+    fun mdChecksum(rom: ByteArray): Int = mdSum(rom, 512, rom.size)
+
+    private fun mdSum(bytes: ByteArray, start: Int, end: Int): Int {
         var sum = 0
-        var i = 0x200
-        while (i + 1 < rom.size) { sum = (sum + (((rom[i].toInt() and 0xFF) shl 8) or (rom[i + 1].toInt() and 0xFF))) and 0xFFFF; i += 2 }
+        for (i in start until end - 1 step 2) sum = (sum + beWord(bytes, i)) and 0xffff
         return sum
     }
 
-    fun checkMd(rom: ByteArray): Check {
-        if (rom.size < 0x200) return Check("Mega Drive", null, "Too small")
-        val stored = ((rom[0x18E].toInt() and 0xFF) shl 8) or (rom[0x18F].toInt() and 0xFF)
-        val actual = mdChecksum(rom)
-        return Check("Mega Drive", actual == stored, if (actual == stored) "Checksum %04X matches".format(stored) else "Header says %04X, ROM sums to %04X".format(stored, actual))
+    fun checkMd(rom: ByteArray): Check =
+        if (rom.size < 512) Check("Mega Drive", null, "Too small")
+        else checksumResult("Mega Drive", beWord(rom, 0x18E), mdChecksum(rom))
+
+    private fun RandomAccessFile.scanMd(): Check {
+        if (length() < 512) return Check("Mega Drive", null, "Too small")
+        val smd = hasSmdHeader()
+        val offset = if (smd) 512L else 0L
+        var stored: Int? = null
+        var sum = 0
+        chunks(offset, length() - offset, smd) { bytes, n ->
+            val first = stored == null
+            if (first) stored = beWord(bytes, 0x18E)
+            sum = (sum + mdSum(bytes, if (first) 512 else 0, n)) and 0xffff
+        }
+        return checksumResult("Mega Drive", checkNotNull(stored), sum)
     }
 
     /** DS: CRC-16 (MODBUS polynomial, init 0xFFFF) of header bytes 0x000-0x15D, stored at 0x15E. */
@@ -232,12 +313,11 @@ object RomTools {
     fun checkHeader(f: File): Check? {
         val c = Console.detect(f) ?: return null
         if (c == Console.NDS) return checkNds(Console.readAt(f, 0L, 0x160) ?: throw IOException("Cannot read DS header"))
-        if (f.length() > 128L * 1024 * 1024) return Check(c.label, null, "Too big to check here")
-        val data = f.readBytes()
         return when (c) {
-            Console.N64 -> checkN64(data)
-            Console.SNES -> checkSnes(if (hasCopierHeader(data.size.toLong())) stripHeader(data) else data)
-            Console.MD -> checkMd(if (isSmd(data)) smdToMd(data) else data)
+            Console.N64 -> checkN64(Console.readAt(f, 0L, minOf(f.length(), 0x101000L).toInt())
+                ?: throw IOException("Cannot read N64 header"))
+            Console.SNES -> RandomAccessFile(f, "r").use { it.scanSnes() }
+            Console.MD -> RandomAccessFile(f, "r").use { it.scanMd() }
             else -> null
         }
     }
@@ -280,33 +360,7 @@ object RomTools {
         val tmp = File(f.parentFile, ".${target.name}.sorted-tmp")
         if (!tmp.createNewFile()) throw IOException("Check existing recovery file ${tmp.name}")
         try {
-            if (fix == Fix.TRIM_NDS) {
-                trimDs(f, tmp)
-            } else {
-                if (f.length() > 128L * 1024 * 1024) throw IOException("${f.name} is too big for this fix-up")
-                val data = f.readBytes()
-                val out = when (fix) {
-                    Fix.N64_TO_Z64 -> toZ64(data)
-                    Fix.SMD_TO_MD -> smdToMd(data)
-                    Fix.STRIP_COPIER -> {
-                        if (!hasCopierHeader(data.size.toLong())) throw IOException("No copier header")
-                        stripHeader(data)
-                    }
-                    Fix.TRIM_NDS -> error("Handled by streaming trim")
-                }
-                tmp.writeBytes(out)
-                java.io.RandomAccessFile(tmp, "r").use { copy ->
-                    if (copy.length() != out.size.toLong()) throw IOException("Check after writing failed")
-                    val check = ByteArray(128 * 1024)
-                    for (offset in out.indices step check.size) {
-                        val n = minOf(check.size, out.size - offset)
-                        copy.readFully(check, 0, n)
-                        if (!java.util.Arrays.equals(out, offset, offset + n, check, 0, n)) {
-                            throw IOException("Check after writing failed")
-                        }
-                    }
-                }
-            }
+            writeVerified(f, tmp, fix)
         } catch (e: Exception) {
             tmp.delete()
             throw e
