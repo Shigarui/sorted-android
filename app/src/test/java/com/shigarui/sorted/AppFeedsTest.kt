@@ -30,7 +30,7 @@ class AppFeedsTest {
     @Test fun onlyStableStandaloneAssets() {
         val payload = """{"id":87,"tag_name":"v1.10","body":null,"prerelease":false,
             "assets":[{"name":"game.APK"},{"name":"game.apk.sha256"},{"name":"game.apks"}]}"""
-        assertEquals(AppFeeds.Release(87,"v1.10",listOf("game.APK"),""), AppFeeds.parse(payload))
-        assertThrows(IllegalArgumentException::class.java) { AppFeeds.parse(payload.replace("false","true")) }
+        assertEquals(AppFeeds.Release(87,"v1.10",listOf(AppFeeds.Asset("game.APK", "", 0, "")),""), AppFeeds.parse(payload))
+        assertThrows(AppFeeds.CheckError::class.java) { AppFeeds.parse(payload.replace("false","true")) }
     }
 }

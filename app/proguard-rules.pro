@@ -38,3 +38,8 @@
 -keep class org.apache.commons.compress.** { *; }
 -dontwarn org.apache.commons.compress.**
 -keep class org.tukaani.xz.** { *; }
+
+# Android apksig decodes ASN.1 fields via runtime annotations and reflection.
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature
+-keep @interface com.android.apksig.internal.asn1.** { *; }
+-keep @com.android.apksig.internal.asn1.Asn1Class class * { *; }

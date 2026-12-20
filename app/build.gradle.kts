@@ -25,8 +25,8 @@ android {
         applicationId = "com.shigarui.sorted"
         minSdk = 29
         targetSdk = 35
-        versionCode = 83
-        versionName = "1.0.10"
+        versionCode = 84
+        versionName = "1.0.11"
     }
 
     buildTypes {
@@ -67,6 +67,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.android.tools.build:apksig:8.10.1") // Verify staged updates before installer handoff
     // UI (Jetpack Compose)
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.ui:ui")

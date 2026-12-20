@@ -22,6 +22,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.android.vending" />
         <package android:name="com.google.android.gms" />
         <package android:name="moe.shizuku.privileged.api" />

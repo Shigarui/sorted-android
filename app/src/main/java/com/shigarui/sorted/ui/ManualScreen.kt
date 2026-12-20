@@ -382,7 +382,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "App Updates · GitHub release watches",
-                    "Choose App Updates in Game Tools. Track Sorted or choose Add / import and enter owner/repo, GitHub links or a file containing URLs or Obtainium JSON. Review the list first. Only GitHub addresses are saved, up to 50 repositories. Separate channels for the same repository are combined. Custom filters and credentials are ignored. Check or Check all contacts GitHub for the latest stable release. Details shows notes and APK names. Mark seen to highlight later release changes. This does not inspect installed versions, download APKs or install updates. Stop tracking only removes the watch.",
+                    "Choose App Updates in Game Tools. Add up to 50 public GitHub repositories via owner/repo, links or an Obtainium JSON file. Review first. Only addresses import. Choose a channel per repository. Stable uses the latest GitHub release. Beta looks for non-nightly prereleases and Nightly looks for nightly names or tags among 20 recent releases. Check contacts GitHub. Details suggests a device-compatible APK by filename when unambiguous. Choose Download and verify. Manage it in the Files queue, then return to App Updates for review. Standalone APKs up to 2 GiB only. Android confirms installation. Staged reviews last for this app session. Installed versions appear once the package is known and visible. For a first install, compare the signer SHA-256 with the publisher independently. Approval remembers the signer even if you cancel Android’s prompt. Stop tracking keeps this protection. Different signers, package changes, same versions and downgrades are blocked.",
                 ),
                 ManualEntry(
                     "Opening Game Tools",
@@ -488,7 +488,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Apache-2.0, MIT, BSD & 0BSD Libraries",
-                    "• Apache-2.0: AndroidX / Jetpack (Compose, Room, WorkManager, DocumentFile, Core, Activity, Lifecycle), Kotlin & kotlinx.coroutines, KSP, OkHttp (Square), Apache Commons Net, Apache Commons Compress, Conscrypt Android, and libadb-android (Muntashir Al-Islam; dual-licensed GPL-3.0-or-later OR Apache-2.0, used under Apache-2.0).\n" +
+                    "• Apache-2.0: AndroidX / Jetpack (Compose, Room, WorkManager, DocumentFile, Core, Activity, Lifecycle), Kotlin & kotlinx.coroutines, KSP, OkHttp (Square), Apache Commons Net, Apache Commons Compress, Conscrypt Android, Android apksig (Android Open Source Project), and libadb-android (Muntashir Al-Islam; dual-licensed GPL-3.0-or-later OR Apache-2.0, used under Apache-2.0).\n" +
                         "• MIT: Shizuku API & Provider (RikkaApps / RikkaW).\n" +
                         "• Revised BSD-3-Clause: JSch (mwiede fork; originally Atsuhiko Yamanaka / JCraft, Inc., with BSD/ISC components).\n" +
                         "• 0BSD: XZ for Java (Lasse Collin / Tukaani Project).\n" +

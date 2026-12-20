@@ -69,15 +69,29 @@ internal object AppFeeds {
         }
     }
 
-    data class Release(val id: Long, val tag: String, val apks: List<String>, val notes: String)
+    enum class Channel { Stable, Beta, Nightly }
+    data class Asset(val name: String, val url: String, val size: Long, val digest: String)
+    data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String) {
+        val apks get() = files.map { it.name }
+    }
 
-    fun parse(raw: String): Release {
-        val root = JSONObject(raw)
-        require(!root.optBoolean("draft") && !root.optBoolean("prerelease"))
+    fun parse(raw: String, channel: Channel = Channel.Stable): Release {
+        val choices = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
+        val root = (0 until choices.length()).asSequence().map { choices.getJSONObject(it) }.firstOrNull { item ->
+            val title = (item.optString("tag_name") + " " + item.optString("name")).lowercase()
+            val nightly = "nightly" in title || "nightlies" in title
+            !item.optBoolean("draft") && when (channel) {
+                Channel.Stable -> !item.optBoolean("prerelease") && !nightly
+                Channel.Beta -> item.optBoolean("prerelease") && !nightly
+                Channel.Nightly -> nightly
+            }
+        } ?: throw CheckError("No matching release in recent results")
         val assets = root.getJSONArray("assets")
         return Release(root.getLong("id"), root.getString("tag_name").take(100),
-            (0 until assets.length()).map { assets.getJSONObject(it).getString("name") }
-                .filter { it.endsWith(".apk", ignoreCase = true) },
+            (0 until assets.length()).map { assets.getJSONObject(it) }
+                .filter { it.getString("name").endsWith(".apk", ignoreCase = true) }
+                .map { Asset(it.getString("name"), it.optString("browser_download_url"), it.optLong("size"),
+                    if (it.isNull("digest")) "" else it.optString("digest")) },
             if (root.isNull("body")) "" else root.optString("body").take(1200))
     }
 
@@ -87,15 +101,16 @@ internal object AppFeeds {
 
     class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
 
-    fun latest(id: String): Release {
+    fun latest(id: String, channel: Channel = Channel.Stable): Release {
         require(repo(id) == id)
-        val request = Request.Builder().url("https://api.github.com/repos/$id/releases/latest")
+        val path = if (channel == Channel.Stable) "/latest" else "?per_page=20"
+        val request = Request.Builder().url("https://api.github.com/repos/$id/releases$path")
             .header("User-Agent", "Sorted-Android").build()
         return http.newCall(request).execute().use { response ->
             when (response.code) {
-                200 -> parse(readBounded(checkNotNull(response.body).byteStream()))
+                200 -> parse(readBounded(checkNotNull(response.body).byteStream()), channel)
                 403, 429 -> throw CheckError("GitHub access limited. Try again later.", true)
-                404 -> throw CheckError("Repository or stable release unavailable")
+                404 -> throw CheckError("Repository or release unavailable")
                 in 300..399 -> throw CheckError("Repository moved. Review its address.")
                 else -> throw CheckError("GitHub returned HTTP " + response.code)
             }

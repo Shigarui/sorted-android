@@ -183,7 +183,7 @@ object ApkInstaller {
         out
     }
 
-    private fun installSingleApk(ctx: Context, apkFile: File) {
+    internal fun installSingleApk(ctx: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

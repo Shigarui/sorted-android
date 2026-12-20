@@ -164,6 +164,9 @@ object TransferManager {
                         totalBytes = if (source.isDir) 0 else source.size.coerceAtLeast(0), currentName = source.name)
                 ) { executeBatch(req, it) }
             }
+            is UpdateJob -> QueueWork("App update · " + req.repo, setOf("update:" + req.repo),
+                TransferProgress(0, 1, totalBytes = req.asset.size, currentName = req.asset.name)
+            ) { ticket -> AppUpdates.download(context, req, ticket) }
             is InstallJob -> QueueWork("Prepare install · ${req.entry.name}",
                 setOf(path(req.entry.path, req.entry.storage), "install:${req.entry.name.lowercase()}")) { ticket ->
                 val notice = try {

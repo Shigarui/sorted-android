@@ -119,7 +119,7 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
                 if (tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(tool?.title ?: "Game tools", style = MaterialTheme.typography.titleLarge)
-                    Text(if (tool == GameTool.UPDATES) "GitHub · Stable releases" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (tool == GameTool.UPDATES) "GitHub · Stable, Beta and Nightly" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
             }
