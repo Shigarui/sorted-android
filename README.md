@@ -7,7 +7,7 @@
 
 **[Download the latest signed APK](https://github.com/Shigarui/sorted-android/releases/latest)** · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md) · [Full feature list](#feature-rundown)
 
-> **Which version am I looking at?** This page describes `main` (1.0.10). The reader, document conversion, controller shortcuts for Game Tools, streaming ROM fixes, cartridge batches and expandable queue were added after 1.0.4. Check the version on the release page before installing.
+> **[Download 1.0.10](https://github.com/Shigarui/sorted-android/releases/download/v1.0.10/Sorted-1.0.10.apk)** includes the expandable queue, document conversion and cartridge batch tools. **App Updates** is a preview on `main` and is not included in that APK.
 
 ![Two local folders side by side on a handheld](docs/images/files.png)
 
@@ -74,6 +74,7 @@ The screenshots show demonstration folders on an Android handheld. Games, saves 
 - **Rules Markdown Sync (`sorted-rules.md`):** Mirrors rules and folder toggles as human-readable Markdown to a SAF folder (for Syncthing/FolderSync), NAS, or connected Cloud Drive — and pulls external edits back into Room.
 
 ### 3. Retro Gaming & Emulation Toolkit (Game Tools)
+- **App Updates (source preview)** — Watch up to 50 public GitHub repositories for stable releases. Import repository addresses from URL lists or Obtainium JSON, review the list offline, then check for new releases manually. Inspect notes and APK filenames and mark releases seen. This preview combines channels from the same repository and omits custom filters, installed-version checks and automatic installation.
 Accessible via **`+` -> Game tools...** (gamepad icon) inside any folder on internal storage, SD card, or USB OTG drive:
 - **34 Consoles Recognized (ES-DE Folder Names):** 25 cartridge systems (NES, FDS, SNES, N64, GB, GBC, GBA, NDS, Virtual Boy, Pokémon Mini, Mega Drive/Genesis, Master System, Game Gear, SG-1000, 32X, PC Engine, Atari 2600/7800/Lynx/Jaguar, ColecoVision, Neo Geo Pocket/Color, WonderSwan/Color) + 9 disc systems (PS1, PS2, PSP, Saturn, Mega-CD/Sega CD, Dreamcast, GameCube, Wii, PC Engine CD), with deep `.bin`/`.iso`/`.cue`/`.zip`/`.7z` content sniffing.
 - **No-Intro & Redump Fingerprint Renaming:** Matches games by single-pass CRC32/MD5/SHA-1 (full and headerless) against on-demand `libretro-database` `.dat` lists (60-day cache). Never overwrites existing files. Automatically renames matching **saves, save states, and screenshots** (next to the game AND inside RetroArch's `saves/`, `states/`, and `screenshots/` per-core subfolders), rewrites **`.cue` sheets**, and updates **`.m3u` playlists**.
@@ -189,6 +190,7 @@ No source files from the projects below were copied directly into Sorted; all Ko
 - **ISO 9660 & ECMA-130 (Annex A):** Open optical-disc standards implemented for disc filesystem walking and CD-ROM P/Q parity regeneration.
 
 ### UI / Architectural Inspiration & In-House Foundations (No Code Copied)
+- **[Obtainium](https://github.com/ImranR98/Obtainium) (ImranR98 and contributors)** inspired the App Updates workflow and repository list import.
 - **Solid Explorer (NeatBytes):** Architectural inspiration for dual-pane Android file management and adopting native off-heap `sevenzipjbinding` JNI extraction.
 - **Everything (voidtools):** Design inspiration for the whole-device filename index (`storage/FileIndex.kt`) and search filter syntax (`storage/SearchQuery.kt`).
 - **Niagara Launcher:** Visual/interaction inspiration for the right-edge Gaussian wave alphabet scroller (`ui/NiagaraAlphabetScroller.kt`).

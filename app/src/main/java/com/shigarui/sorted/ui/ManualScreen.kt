@@ -381,6 +381,10 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "App Updates · GitHub release watches",
+                    "Choose App Updates in Game Tools. Track Sorted or choose Add / import and enter owner/repo, GitHub links or a file containing URLs or Obtainium JSON. Review the list first. Only GitHub addresses are saved, up to 50 repositories. Separate channels for the same repository are combined. Custom filters and credentials are ignored. Check or Check all contacts GitHub for the latest stable release. Details shows notes and APK names. Mark seen to highlight later release changes. This does not inspect installed versions, download APKs or install updates. Stop tracking only removes the watch.",
+                ),
+                ManualEntry(
                     "Opening Game Tools",
                     "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Everything works on that folder. Use these only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
                 ),
