@@ -23,41 +23,11 @@ internal object AppFeeds {
         return (match.groupValues[1] + "/" + name).lowercase()
     }
 
-    data class Preview(val repos: List<String>, val skipped: Int, val duplicates: Int)
+    data class Preview(val repos: List<String>, val skipped: Int, val duplicates: Int,
+        val entries: List<WatchImport.Entry> = emptyList(), val issues: List<String> = emptyList())
 
-    fun preview(text: String, existing: Set<String>): Preview {
-        val raw = text.trim().removePrefix("\uFEFF").trim()
-        require(raw.length in 1..1048576)
-        val urls = if (raw.startsWith("{") || raw.startsWith("[")) {
-            val apps = if (raw.startsWith("[")) JSONArray(raw) else {
-                val root = JSONObject(raw)
-                if (root.has("apps")) root.getJSONArray("apps") else JSONArray().put(root)
-            }
-            require(apps.length() <= 1000)
-            List(apps.length()) { i ->
-                val app = when (val row = apps.opt(i)) {
-                    is String -> runCatching { JSONObject(row) }.getOrNull()
-                    is JSONObject -> row
-                    else -> null
-                }
-                app?.optString("url").orEmpty()
-            }
-        } else raw.lineSequence().filter { it.isNotBlank() }.take(1001).toList()
-        require(urls.size <= 1000)
-        val accepted = linkedSetOf<String>()
-        var skipped = 0
-        var duplicates = 0
-        for (url in urls) {
-            val id = repo(url)
-            when {
-                id == null -> skipped++
-                id in existing || id in accepted -> duplicates++
-                existing.size + accepted.size >= LIMIT -> skipped++
-                else -> accepted.add(id)
-            }
-        }
-        return Preview(accepted.toList(), skipped, duplicates)
-    }
+    fun preview(text: String, existing: Set<String>): Preview =
+        WatchImport.review(text, existing.associateWith { WatchImport.suffix(it) ?: Channel.Stable })
 
     fun readBounded(stream: InputStream): String {
         val buffer = java.io.ByteArrayOutputStream()

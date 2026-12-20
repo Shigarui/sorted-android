@@ -381,6 +381,18 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "Channels, skips and pins",
+                    "Open Channels & controls on a watch to add another channel for the same source. Keep Stable, Beta and Nightly side by side where available. Skip this release hides that exact release from alerts and bulk review and blocks its installation until you undo the skip. A replaced nightly APK can qualify as a new release. Pin installed version pauses background checks and prevents Sorted from installing updates for that known package, including via other watches. Hold updates pauses an unmatched watch. Manual checks still work. Unpin to resume. Other installers are unaffected.",
+                ),
+                ManualEntry(
+                    "Importing Obtainium lists",
+                    "Preview JSON exports offline before saving. Check the source, channel, package ID and any supported APK filter. Sorted recognizes common filename fragments, simple alternatives, anchors and wildcards. Advanced settings and custom requests do not transfer. Review pinned entries before enabling them. Duplicate channels, unsupported hosts and over-limit entries are listed separately. Sync shares sources and channels only. Pins, package hints, filters and skips stay on this device.",
+                ),
+                ManualEntry(
+                    "How versions are compared",
+                    "Sorted recognizes dotted versions, alpha, beta, preview and release candidates, dated nightlies and numeric builds. Unclear labels stay unconfirmed. A matching verified version code for a single APK takes priority over its release tag. Android package identity, signer and version code are rechecked before installation.",
+                ),
+                ManualEntry(
                     "Emulator directory and saved variants",
                     "Choose Emulators to track an app with one press. Open Details, select an APK and choose Remember variant. Preferences are specific to this device, source and channel. Sorted matches the filename across release tags, including in bulk review. If no unique match exists, select a build manually. Forget variant returns to CPU suggestions.",
                 ),
@@ -406,7 +418,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "App Updates · Emulators and release watches",
-                    "Choose App Updates in Game Tools. Under Add / import, quick-add Dolphin (stable), PPSSPP (standard stable) or RetroArch (stable and nightly). Match your installed RetroArch edition, such as AArch64 or universal. Track up to 50 sources using GitHub owner/repo, public GitHub, GitLab.com and Codeberg.org project links, or an Obtainium JSON file. Review first. Only addresses import. Choose a channel per repository. Stable uses the latest GitHub release. Beta looks for non-nightly prereleases and Nightly looks for nightly names or tags among 20 recent releases. Check contacts publishers and release hosts. GitLab channels are inferred from release names and tags. External mirrors, private projects, arbitrary self-hosted servers and builds without a known size are excluded. Details suggests a device-compatible APK by filename when unambiguous. Choose Download and verify. Manage it in the Files queue, then return to App Updates for review. Standalone APKs up to 2 GiB only. Android confirms installation. Staged reviews last for this app session. Installed versions appear once the package is known and visible. For a first install, compare the signer SHA-256 with the publisher independently. Approval remembers the signer even if you cancel Android’s prompt. Stop tracking keeps this protection. Different signers, package changes, same versions and downgrades are blocked.",
+                    "Choose App Updates in Game Tools. Under Add / import, quick-add Dolphin (stable), PPSSPP (standard stable) or RetroArch (stable and nightly). Match your installed RetroArch edition, such as AArch64 or universal. Track up to 50 sources using GitHub owner/repo, public GitHub, GitLab.com and Codeberg.org project links, or an Obtainium JSON file. Review each row. Use Channels & controls to track more channels separately. Stable uses the latest GitHub release. Beta looks for non-nightly prereleases and Nightly looks for nightly names or tags among 20 recent releases. Check contacts publishers and release hosts. GitLab channels are inferred from release names and tags. External mirrors, private projects, arbitrary self-hosted servers and builds without a known size are excluded. Details suggests a device-compatible APK by filename when unambiguous. Choose Download and verify. Manage it in the Files queue, then return to App Updates for review. Standalone APKs up to 2 GiB only. Android confirms installation. Staged reviews last for this app session. Installed versions appear once the package is known and visible. For a first install, compare the signer SHA-256 with the publisher independently. Approval remembers the signer even if you cancel Android’s prompt. Stop tracking keeps this protection. Different signers, package changes, same versions and downgrades are blocked.",
                 ),
                 ManualEntry(
                     "Opening Game Tools",

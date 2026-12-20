@@ -17,6 +17,7 @@ import com.shigarui.sorted.data.*
 import com.shigarui.sorted.games.AppFeeds
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.WatchTools
+import com.shigarui.sorted.games.WatchImport
 import com.shigarui.sorted.storage.AppUpdates
 import com.shigarui.sorted.storage.LocalStorage
 import kotlinx.coroutines.*
@@ -114,13 +115,14 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
     var running by remember { mutableStateOf(false) }
     val now = remember { System.currentTimeMillis() }
     val installed = remember(ids) { ids.associateWith { id ->
-        AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))?.version
+        AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
     } }
     var filter by remember { mutableStateOf<String?>(null) }
     val flags = ids.associateWith { id ->
-        WatchTools.flags(results[id], installed[id], errors[id], archived[id] ?: prefs.getBoolean("archived:$id", false), now)
+        WatchTools.flags(results[id], installed[id]?.version, errors[id], archived[id] ?: prefs.getBoolean("archived:$id", false), now,
+            results[id]?.let { WatchChecks.compare(prefs, id, it, installed[id]) })
     }
-    val projects = ids.filter { it !in ReleaseSources.presets }
+    val projects = ids.filter { WatchImport.source(it) !in ReleaseSources.presets }
     WatchPanel("Update health", close) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
@@ -139,7 +141,7 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
                         for ((i, id) in projects.withIndex()) {
                             status = "Inspecting ${i + 1}/${projects.size} · $id"
                             try {
-                                val value = withContext(Dispatchers.IO) { ReleaseSources.archived(id) }
+                                val value = withContext(Dispatchers.IO) { ReleaseSources.archived(WatchImport.source(id)) }
                                 archived[id] = value
                                 prefs.edit().putBoolean("archived:$id", value).apply()
                             } catch (e: CancellationException) { throw e }
@@ -153,11 +155,13 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
             }
             items(ids.filter { id -> filter?.let { it in flags.getValue(id) } ?: true }.sortedBy { flags.getValue(it).first() }, key = { it }) { id ->
                 HorizontalDivider()
-                TextButton(onClick = { open(id) }) { Text(id) }
+                TextButton(onClick = { open(id) }) { Text(WatchImport.label(id, WatchChecks.channel(prefs, id))) }
+                WatchChecks.blocked(prefs, id, results[id]?.let { com.shigarui.sorted.games.UpdateBatch.key(it) })
+                    ?.let { Text(it, color = Pal.Silver) }
                 Text(flags.getValue(id).joinToString(" · "), color = Pal.Gold)
                 val last = prefs.getLong("success:$id", 0)
                 val tag = results[id]?.tag ?: "unknown"
-                Text("Installed ${installed[id] ?: "unknown"} · Release $tag", color = Pal.Text)
+                Text("Installed ${installed[id]?.version ?: "unknown"} · Release $tag", color = Pal.Text)
                 errors[id]?.let { Text(it, color = Pal.Coral) }
                 if (last > 0) Text("Last success · " + DateFormat.getDateTimeInstance().format(Date(last)), color = Pal.Dim)
             }

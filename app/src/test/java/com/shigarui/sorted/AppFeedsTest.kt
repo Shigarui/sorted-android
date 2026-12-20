@@ -15,7 +15,9 @@ class AppFeedsTest {
     @Test fun reviewImportWithoutCredentials() {
         val result = AppFeeds.preview("""{"apps":[{"url":"https://github.com/Foo/Bar","additionalSettings":"ignored"},
             {"url":"foo/bar"},{"url":"x/y"},{"url":"https://example.org/x"}]}""", setOf("x/y"))
-        assertEquals(AppFeeds.Preview(listOf("foo/bar"), 1, 2), result)
+        assertEquals(listOf("foo/bar"), result.repos)
+        assertEquals(1, result.skipped)
+        assertEquals(2, result.duplicates)
     }
 
     @Test fun boundedInputAndCapacity() {

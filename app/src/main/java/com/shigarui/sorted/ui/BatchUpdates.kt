@@ -88,7 +88,7 @@ internal fun BatchReview(options: List<BatchOption>, skipped: Int, close: () -> 
                 }
                 Button(enabled = selected.isNotEmpty(), onClick = {
                     if (!confirming) confirming = true
-                    else submit(options.mapNotNull { row -> selected[row.id]?.let { UpdateJob(row.id, it) } })
+                    else submit(options.mapNotNull { row -> selected[row.id]?.let { UpdateJob(row.id, it, UpdateBatch.key(row.release)) } })
                 }) { Text(if (confirming) "Queue ${selected.size} downloads" else "Review selected") }
             }
         }

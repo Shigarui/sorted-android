@@ -11,6 +11,8 @@ import androidx.work.*
 import com.shigarui.sorted.MainActivity
 import com.shigarui.sorted.R
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.WatchImport
+import com.shigarui.sorted.games.VersionRules
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdateBatch
 import com.shigarui.sorted.storage.AppUpdates
@@ -51,6 +53,17 @@ internal object WatchChecks {
     fun channel(p: SharedPreferences, id: String) =
         AppFeeds.Channel.entries.firstOrNull { it.name == p.getString("channel:$id", null) } ?: AppFeeds.Channel.Stable
 
+    fun blocked(p: SharedPreferences, id: String, key: String?): String? =
+        VersionRules.blocked(p.getString("pin:$id", null), p.getString("skip:$id", null), key)
+
+    fun compare(p: SharedPreferences, id: String, release: AppFeeds.Release, current: com.shigarui.sorted.games.UpdatePolicy.Identity?): Int? {
+        if (current == null) return null
+        if (release.files.size == 1 && p.getString("codeKey:$id", null) == UpdateBatch.key(release) &&
+            p.getString("codeAsset:$id", null) == release.files.single().name && p.contains("code:$id"))
+            return p.getLong("code:$id", 0L).compareTo(current.code)
+        return VersionRules.compare(release.tag, current.version)
+    }
+
     fun cached(p: SharedPreferences, id: String): AppFeeds.Release? =
         p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
 
@@ -61,7 +74,11 @@ internal object WatchChecks {
     suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
         withContext(Dispatchers.IO) {
             lock.withLock {
-                val result = AppFeeds.latest(id, channel)
+                val raw = AppFeeds.latest(WatchImport.source(id), channel)
+                val filter = p.getString("filter:$id", null)
+                val result = if (filter.isNullOrBlank()) raw else raw.copy(files = raw.files.filter {
+                    WatchImport.matches(it.name, filter) != p.getBoolean("invert:$id", false)
+                })
                 ensureActive()
                 if (id in p.getStringSet("repos", emptySet()).orEmpty() && channel(p, id) == channel) {
                     val json = UpdateBatch.encode(result)
@@ -111,16 +128,18 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         var failed = 0
         var githubLimited = false
         for (id in ids) {
-            if (githubLimited && ReleaseSources.normalize(id) == null) continue
+            if (githubLimited && ReleaseSources.normalize(WatchImport.source(id)) == null) continue
             ensureActive()
             if (p.getInt("hours", 0) == 0) return@withContext Result.success()
+            if (p.contains("pin:$id")) continue
             val channel = WatchChecks.channel(p, id)
             try {
                 val r = WatchChecks.check(p, id, channel)
                 val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
                 val key = UpdateBatch.key(r)
-                if (r.files.isNotEmpty() && UpdateBatch.alert(key, p.getString("seen:$id", null),
-                        p.getString("alert:$id", null), r.tag, current?.version)) alerts[id] = key
+                if (r.files.isNotEmpty() && WatchChecks.blocked(p, id, key) == null &&
+                    (WatchChecks.compare(p, id, r, current) ?: 1) > 0 &&
+                    key != p.getString("seen:$id", null) && key != p.getString("alert:$id", null)) alerts[id] = key
                 count++
             } catch (e: CancellationException) {
                 throw e
@@ -133,7 +152,7 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         ensureActive()
         val remaining = p.getStringSet("repos", emptySet()).orEmpty()
         WatchChecks.notify(ctx, alerts.filter { (id, key) ->
-            id in remaining && p.getString("seen:$id", null) != key &&
+            id in remaining && WatchChecks.blocked(p, id, key) == null && p.getString("seen:$id", null) != key &&
                 WatchChecks.cached(p, id)?.let { UpdateBatch.key(it) } == key
         })
         p.edit().putLong("lastCheck", System.currentTimeMillis())

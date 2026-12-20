@@ -50,9 +50,13 @@ internal object WatchTools {
             repeat(apps.length()) { i ->
                 val entry = apps.getJSONObject(i)
                 require(entry.length() == 2)
-                val id = requireNotNull(AppFeeds.repo(entry.getString("url")))
+                val raw = entry.getString("url")
+                val source = requireNotNull(AppFeeds.repo(WatchImport.source(raw)))
+                val id = if (raw == source) source else raw
                 val channel = Channel.valueOf(entry.getString("channel"))
-                require(channel in ReleaseSources.channels(id) && id !in this)
+                require(id == source || id == WatchImport.label(source, channel))
+                require(channel in ReleaseSources.channels(source) && id !in this)
+                require(none { WatchImport.source(it.key) == source && it.value == channel })
                 put(id, channel)
             }
         }
@@ -60,13 +64,17 @@ internal object WatchTools {
 
     fun merge(local: Map<String, Channel>, remote: Map<String, Channel>, preferRemote: Boolean): Map<String, Channel> {
         val merged = if (preferRemote) local + remote else remote + local
-        require(merged.size <= AppFeeds.LIMIT)
-        return merged
+        // A pre-1.0.15 device may keep Nightly under the plain source ID.
+        val distinct = merged.entries.sortedBy { if (it.key in local) 0 else 1 }
+            .distinctBy { WatchImport.source(it.key) to it.value }.associate { it.key to it.value }
+        require(distinct.size <= AppFeeds.LIMIT)
+        return decode(encode(distinct))
     }
 
     fun published(raw: String): Long = runCatching { Instant.parse(raw).toEpochMilli() }.getOrDefault(0L)
 
-    fun flags(release: Release?, installed: String?, error: String?, archived: Boolean, now: Long): List<String> =
+    fun flags(release: Release?, installed: String?, error: String?, archived: Boolean, now: Long,
+        comparison: Int? = release?.let { VersionRules.compare(it.tag, installed) }): List<String> =
         buildList {
             if (archived) add("Archived project")
             if (error != null) add("Check failed")
@@ -76,9 +84,8 @@ internal object WatchTools {
                 if (release.files.isEmpty()) add("No APK")
                 if (release.publishedMs > 0 && now - release.publishedMs >= 365L * 86400000)
                     add("Release over a year old")
-                if (error == null && installed != null && UpdateBatch.notNewer(installed, release.tag) &&
-                    !UpdateBatch.notNewer(release.tag, installed)) add("Newer release")
-                if (isEmpty()) add(if (installed != null && UpdateBatch.notNewer(release.tag, installed))
+                if (error == null && (comparison ?: 0) > 0) add("Newer release")
+                if (isEmpty()) add(if (comparison != null && comparison <= 0)
                     "Current or newer" else "Review version")
             }
         }

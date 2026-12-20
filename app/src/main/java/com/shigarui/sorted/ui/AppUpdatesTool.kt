@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.games.AppFeeds
 import com.shigarui.sorted.games.WatchTools
+import com.shigarui.sorted.games.WatchImport
 import com.shigarui.sorted.data.BeforeUpdate
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
@@ -80,6 +81,7 @@ internal fun AppUpdatesTool() {
         val abis = android.os.Build.SUPPORTED_ABIS.toList()
         val options = repos.mapNotNull { id ->
             val release = results[id] ?: return@mapNotNull null
+            if (WatchChecks.blocked(prefs, id, UpdateBatch.key(release)) != null) return@mapNotNull null
             if (id in errors || release.files.isEmpty() || staged[id]?.ready != null ||
                 transfers.any { it.title == "App update · $id" }) return@mapNotNull null
             val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
@@ -87,7 +89,7 @@ internal fun AppUpdatesTool() {
             val matched = WatchTools.matched(release, preference)
             val proposed = if (preference != null && matched == null) null else UpdateBatch.choose(release, abis, matched)
             val note = when {
-                UpdateBatch.notNewer(release.tag, current?.version) -> "Installed version appears equal or newer"
+                (WatchChecks.compare(prefs, id, release, current) ?: 1) <= 0 -> "Installed version appears equal or newer"
                 UpdateBatch.key(release) == prefs.getString("seen:$id", null) -> "Already marked seen"
                 proposed == null -> "Choose a compatible build"
                 else -> null
@@ -107,7 +109,8 @@ internal fun AppUpdatesTool() {
         message = ""
         scope.launch {
             try {
-                preview = withContext(Dispatchers.IO) { AppFeeds.preview(read(), repos) }
+                val existing = repos.associateWith { channel(it) }
+                preview = withContext(Dispatchers.IO) { WatchImport.review(read(), existing) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: StackOverflowError) {
@@ -128,7 +131,7 @@ internal fun AppUpdatesTool() {
                 for ((i, id) in ids.withIndex()) {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
-                        if (githubLimited && ReleaseSources.normalize(id) == null)
+                        if (githubLimited && ReleaseSources.normalize(WatchImport.source(id)) == null)
                             throw AppFeeds.CheckError("GitHub access limited. Try again later.")
                         val selected = channel(id)
                         results[id] = WatchChecks.check(prefs, id, selected)
@@ -154,7 +157,8 @@ internal fun AppUpdatesTool() {
         BatchReview(rows, repos.size - rows.size, close = { batch = null }) { jobs ->
             val valid = jobs.filter { job ->
                 transfers.none { it.title == "App update · " + job.repo } && staged[job.repo]?.ready == null &&
-                    results[job.repo]?.files?.contains(job.asset) == true && job.repo !in errors
+                    results[job.repo]?.files?.contains(job.asset) == true && job.repo !in errors &&
+                    WatchChecks.blocked(prefs, job.repo, job.releaseKey) == null
             }
             if (valid.size == jobs.size) {
                 TransferManager.enqueueUpdates(ctx, valid)
@@ -239,7 +243,7 @@ internal fun AppUpdatesTool() {
                             }, label = { Text(id) })
                     }
                 }
-                Text("Paste a GitHub, GitLab.com or Codeberg.org project link. Imports keep public sources only. Choose channels after import.", color = Pal.Text)
+                Text("Paste a GitHub, GitLab.com or Codeberg.org project link. Review each channel, package and APK filter. Unsupported rules may be held for review. No credentials or custom headers are imported.", color = Pal.Text)
                 OutlinedTextField(input, { if (it.length <= 8192) input = it else message = "Use a file for longer lists."
                     preview = null },
                     modifier = Modifier.fillMaxWidth().stickField(), enabled = !busy,
@@ -256,9 +260,26 @@ internal fun AppUpdatesTool() {
                 item {
                     Text("${plan.repos.size} new · ${plan.duplicates} duplicates · ${plan.skipped} unsupported or over limit (${AppFeeds.LIMIT})", color = Pal.Text)
                 }
-                items(plan.repos) { Text(it, color = Pal.Text) }
+                items(plan.entries) { entry ->
+                    Text(WatchImport.label(entry.id, entry.channel), color = Pal.Text)
+                    entry.pkg?.let { Text(it, color = Pal.Dim) }
+                    if (entry.filter.isNotEmpty()) Text((if (entry.invert) "Exclude " else "Match ") + entry.filter, color = Pal.Silver)
+                    if (entry.note.isNotEmpty()) Text((if (entry.hold) "Pinned for review · " else "") + entry.note, color = Pal.Gold)
+                }
+                items(plan.issues) { Text(it, color = Pal.Silver) }
                 if (plan.repos.isNotEmpty()) item {
                     Button(onClick = {
+                        val edit = prefs.edit()
+                        for (entry in plan.entries) {
+                            val id = entry.id
+                            channels[id] = entry.channel
+                            edit.putString("channel:$id", entry.channel.name)
+                                .putString("importPkg:$id", entry.pkg)
+                                .putString("filter:$id", entry.filter)
+                                .putBoolean("invert:$id", entry.invert)
+                            if (entry.hold) edit.putString("pin:$id", "Review imported settings")
+                        }
+                        edit.apply()
                         save(repos + plan.repos)
                         preview = null
                         input = ""
@@ -290,9 +311,15 @@ internal fun AppUpdatesTool() {
                     val p = BeforeUpdate.prefs(ctx)
                     p.getBoolean("data:$id", false) || p.getStringSet("paths:$id", emptySet()).orEmpty().isNotEmpty()
                 }
+                val source = WatchImport.source(id)
+                val releaseKey = remember(release) { release?.let { UpdateBatch.key(it) } }
+                var pin by remember(id) { mutableStateOf(prefs.getString("pin:$id", null)) }
+                var skip by remember(id) { mutableStateOf(prefs.getString("skip:$id", null)) }
+                val skipped = releaseKey != null && skip == releaseKey
+                var options by remember(id) { mutableStateOf(false) }
                 val previous = seen[id] ?: prefs.getString("seen:$id", null)
                 HorizontalDivider()
-                Text(id, color = Pal.Text, style = MaterialTheme.typography.titleMedium)
+                Text(WatchImport.label(id, channel(id)), color = Pal.Text, style = MaterialTheme.typography.titleMedium)
                 if (current != null) Text("Installed · ${current.pkg} · ${current.version} (${current.code})", color = Pal.Text)
                 if (pending != null) Text("${pending.phase.label} · ${pending.progress.percent}% · Files queue", color = Pal.Mint)
                 stagedResult?.error?.let { Text(it, color = Pal.Coral) }
@@ -303,21 +330,17 @@ internal fun AppUpdatesTool() {
                         remember(release) { UpdateBatch.key(release) } -> "Seen"
                         else -> "Release changed"
                     }
-                    Text("$status · ${release.tag} · ${release.apks.size} APKs", color = Pal.Mint)
+                    val comparison = WatchChecks.compare(prefs, id, release, current)
+                    val hint = when {
+                        comparison == null -> "Version unconfirmed"
+                        comparison > 0 -> "Newer version"
+                        comparison < 0 -> "Older release"
+                        else -> "Same version"
+                    }
+                    Text("$status · ${release.tag} · ${release.apks.size} APKs · $hint", color = Pal.Mint)
                 } else Text("Unchecked this session", color = Pal.Dim)
                 FlowRow {
-                    TextButton(enabled = !locked && ReleaseSources.channels(id).size > 1, onClick = {
-                        val choices = ReleaseSources.channels(id)
-                        val next = choices[(choices.indexOf(channel(id)) + 1) % choices.size]
-                        WatchChecks.forget(prefs, id)
-                        channels[id] = next
-                        prefs.edit().putString("channel:$id", next.name).remove(id).apply()
-                        results.remove(id)
-                        errors.remove(id)
-                        seen.remove(id)
-                        AppUpdates.clear(id)
-                        expanded = false
-                    }) { Text("Channel · " + channel(id).name) }
+                    TextButton(enabled = !locked, onClick = { options = !options }) { Text("Channels & controls") }
                     TextButton(enabled = !locked, onClick = { check(listOf(id)) }) { Text("Check") }
                     TextButton(enabled = !locked, onClick = { backups = id }) {
                         Text(if (backupOn) "Backup · On" else "Backup · Off")
@@ -326,7 +349,9 @@ internal fun AppUpdatesTool() {
                     TextButton(enabled = !locked, onClick = { removing = !removing }) { Text(if (removing) "Keep" else "Remove") }
                     if (removing) TextButton(enabled = !locked, onClick = {
                         save(repos - id)
-                        prefs.edit().remove(id).remove("channel:$id").apply()
+                        prefs.edit().remove(id).remove("channel:$id").remove("pin:$id").remove("skip:$id")
+                            .remove("pinnedPackage:$id").remove("filter:$id").remove("invert:$id")
+                            .remove("importPkg:$id").remove("codeKey:$id").apply()
                         WatchChecks.forget(prefs, id)
                         channels.remove(id)
                         AppUpdates.clear(id)
@@ -335,8 +360,44 @@ internal fun AppUpdatesTool() {
                         seen.remove(id)
                     }) { Text("Stop tracking", color = Pal.Coral) }
                 }
+                if (pin != null) Text("Pinned · $pin", color = Pal.Gold)
+                if (skipped) Text("Skipped this release", color = Pal.Silver)
+                if (options) {
+                    Text("Add a separate watch. Pinning holds this watch and blocks installs of the same known package in Sorted. Manual checks still work.", color = Pal.Silver)
+                    FlowRow {
+                        ReleaseSources.channels(source).forEach { option ->
+                            val slot = WatchImport.slot(source, option, repos.associateWith { channel(it) })
+                            TextButton(enabled = !locked && slot != null && repos.size < AppFeeds.LIMIT, onClick = {
+                                if (slot != null) {
+                                    prefs.edit().putString("channel:$slot", option.name).apply()
+                                    channels[slot] = option
+                                    save(repos + slot)
+                                    readyOnly = false
+                                }
+                            }) { Text(if (slot == null) "✓ " + option.name else "+ " + option.name) }
+                        }
+                        TextButton(enabled = !locked, onClick = {
+                            pin = if (pin != null) null else current?.let { "${it.version} (${it.code})" } ?: "Updates paused"
+                            prefs.edit().putString("pin:$id", pin)
+                                .putString("pinnedPackage:$id", if (pin != null) current?.pkg else null).apply()
+                            profileRefresh++
+                        }) { Text(if (pin != null) "Unpin" else if (current != null) "Pin installed version" else "Hold updates") }
+                        if (releaseKey != null) TextButton(enabled = !locked, onClick = {
+                            skip = if (skipped) null else releaseKey
+                            prefs.edit().putString("skip:$id", skip).remove("alert:$id").apply()
+                        }) { Text(if (skipped) "Undo skip" else "Skip this release") }
+                    }
+                    val pattern = prefs.getString("filter:$id", null)
+                    if (!pattern.isNullOrEmpty()) TextButton(enabled = !locked && ready == null, onClick = {
+                        prefs.edit().remove("filter:$id").remove("invert:$id").apply()
+                        results.remove(id)
+                        WatchChecks.forget(prefs, id)
+                        check(listOf(id))
+                    }) { Text("Clear imported APK filter · $pattern") }
+                }
                 if (ready != null && pending == null) {
-                    InstallReview(id, ready, current, backupOn)
+                    InstallReview(id, ready, current, backupOn, pin != null || skip == ready.releaseKey,
+                        AppUpdates.reason(ctx, id, ready.identity, current))
                 }
                 if (expanded && release != null) {
                     val key = variantKey(id)
@@ -368,16 +429,16 @@ internal fun AppUpdatesTool() {
                                 saved = null
                             }) { Text("Forget variant") }
                         }
-                        if (asset != null) Button(enabled = !locked, onClick = {
+                        if (asset != null) Button(enabled = !locked && pin == null && !skipped, onClick = {
                             AppUpdates.clear(id)
-                            TransferManager.enqueue(ctx, UpdateJob(id, asset))
+                            TransferManager.enqueue(ctx, UpdateJob(id, asset, UpdateBatch.key(release)))
                             expanded = false
                         }) { Text("Download and verify") }
                     }
                     Text(release.notes, color = Pal.Text)
                     FlowRow {
                         TextButton(onClick = {
-                            val url = Uri.parse(ReleaseSources.page(id, release.tag))
+                            val url = Uri.parse(ReleaseSources.page(source, release.tag))
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, url)) }
                                 .onFailure { message = "No browser available" }
                         }) { Text("Open source page") }
@@ -395,10 +456,10 @@ internal fun AppUpdatesTool() {
 }
 
 @Composable
-private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePolicy.Identity?, backupOn: Boolean) {
+private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePolicy.Identity?, backupOn: Boolean, held: Boolean, installBlock: String?) {
     val ctx = LocalContext.current
     val candidate = ready.identity
-    val reason = AppUpdates.reason(ctx, id, candidate, current)
+    val reason = if (held) "Unpin or undo skip before installation" else installBlock
     val scope = rememberCoroutineScope()
     var checking by remember(ready) { mutableStateOf(false) }
     var preparation by remember(ready) { mutableStateOf<Job?>(null) }

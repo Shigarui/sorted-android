@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.android.apksig.ApkVerifier
 import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.WatchImport
+import com.shigarui.sorted.data.WatchChecks
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
 import com.shigarui.sorted.games.UpdatePolicy.Identity
@@ -19,10 +21,10 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
-internal data class UpdateJob(val repo: String, val asset: AppFeeds.Asset) : TransferJob
+internal data class UpdateJob(val repo: String, val asset: AppFeeds.Asset, val releaseKey: String) : TransferJob
 
 internal object AppUpdates {
-    data class Ready(val file: File, val identity: Identity, val hash: String, val asset: AppFeeds.Asset)
+    data class Ready(val file: File, val identity: Identity, val hash: String, val asset: AppFeeds.Asset, val releaseKey: String)
     data class Result(val ready: Ready? = null, val error: String? = null)
     val results = MutableStateFlow<Map<String, Result>>(emptyMap())
     private val http by lazy {
@@ -32,11 +34,11 @@ internal object AppUpdates {
     private fun fingerprint(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("update_identities", Context.MODE_PRIVATE)
     fun expected(ctx: Context, id: String): String? =
-        when (id) {
+        when (WatchImport.source(id)) {
             "shigarui/sorted-android" -> "com.shigarui.sorted"
             ReleaseSources.DOLPHIN -> "org.dolphinemu.dolphinemu"
             ReleaseSources.PSP -> "org.ppsspp.ppsspp"
-            else -> prefs(ctx).getString(id, null)
+            else -> prefs(ctx).getString(id, null) ?: WatchChecks.prefs(ctx).getString("importPkg:$id", null)
         }
 
     @Suppress("DEPRECATION")
@@ -50,8 +52,14 @@ internal object AppUpdates {
         } catch (_: PackageManager.NameNotFoundException) { null }
     }
 
-    fun reason(ctx: Context, id: String, candidate: Identity, current: Identity?) =
-        UpdatePolicy.blocked(candidate, current, expected(ctx, id), prefs(ctx).getString("sign:$id", null))
+    fun reason(ctx: Context, id: String, candidate: Identity, current: Identity?): String? {
+        val watches = WatchChecks.prefs(ctx)
+        val pinned = watches.getStringSet("repos", emptySet()).orEmpty().find {
+            it != id && watches.getString("pinnedPackage:$it", null) == candidate.pkg
+        }
+        if (pinned != null) return "Unpin " + WatchImport.label(pinned, WatchChecks.channel(watches, pinned)) + " before updating this package"
+        return UpdatePolicy.blocked(candidate, current, expected(ctx, id), prefs(ctx).getString("sign:$id", null))
+    }
 
     fun approve(ctx: Context, id: String, candidate: Identity) {
         check(prefs(ctx).edit().putString(id, candidate.pkg).putString("sign:$id", candidate.signer).commit())
@@ -90,7 +98,12 @@ internal object AppUpdates {
             if (current != null && current.signer == identity.signer && expected(ctx, job.repo) == null) {
                 prefs(ctx).edit().putString(job.repo, identity.pkg).apply()
             }
-            results.update { it + (job.repo to Result(Ready(complete, identity, hash, asset))) }
+            if (current != null && current.signer == identity.signer && expected(ctx, job.repo) == identity.pkg) {
+                WatchChecks.prefs(ctx).edit().putLong("code:${job.repo}", identity.code)
+                    .putString("codeKey:${job.repo}", job.releaseKey)
+                    .putString("codeAsset:${job.repo}", asset.name).apply()
+            }
+            results.update { it + (job.repo to Result(Ready(complete, identity, hash, asset, job.releaseKey))) }
             temp = null
         } catch (e: CancellationException) {
             throw e
@@ -107,7 +120,7 @@ internal object AppUpdates {
         var url = asset.url.toHttpUrl()
         val digest = MessageDigest.getInstance("SHA-256")
         repeat(5) { hop ->
-            if (!UpdatePolicy.allowed(url, job.repo, hop == 0)) throw Refused("Unrecognized download host or path")
+            if (!UpdatePolicy.allowed(url, WatchImport.source(job.repo), hop == 0)) throw Refused("Unrecognized download host or path")
             ticket.checkpoint()
             http.newCall(Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity").build()).execute().use { response ->
                 if (response.isRedirect) {
@@ -173,6 +186,9 @@ internal object AppUpdates {
         check(digest.digest().hex() == ready.hash)
         val current = installed(ctx, ready.identity.pkg)
         check(current == reviewed && reason(ctx, id, ready.identity, current) == null)
+        check(WatchChecks.blocked(WatchChecks.prefs(ctx), id, ready.releaseKey) == null)
         approve(ctx, id, ready.identity)
+        WatchChecks.prefs(ctx).edit().putLong("code:$id", ready.identity.code)
+            .putString("codeKey:$id", ready.releaseKey).putString("codeAsset:$id", ready.asset.name).apply()
     }
 }

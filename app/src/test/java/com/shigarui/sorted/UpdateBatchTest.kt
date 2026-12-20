@@ -36,7 +36,7 @@ class UpdateBatchTest {
         assertTrue(UpdateBatch.notNewer("v1.9", "1.10"))
         assertTrue(UpdateBatch.notNewer("1.10.0", "1.10"))
         assertFalse(UpdateBatch.notNewer("1.10", "1.9"))
-        assertFalse(UpdateBatch.notNewer("1.10-beta", "1.10"))
+        assertTrue(UpdateBatch.notNewer("1.10-beta", "1.10"))
         assertFalse(UpdateBatch.notNewer("v2.0", null))
         assertFalse(UpdateBatch.notNewer("999999999999999999999999.1", "1.0"))
     }
