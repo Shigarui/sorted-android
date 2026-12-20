@@ -81,7 +81,7 @@ object CloudSyncHelpers {
         val safeName = fileName.replace("'", "\\'")
         val base = "name = '$safeName' and trashed = false"
         val cleanFolder = folderId.trim().replace("'", "")
-        return if (cleanFolder.isNotEmpty()) "$base and '$cleanFolder' in parents" else base
+        return if (cleanFolder.isNotEmpty()) "$base and '$cleanFolder' in parents" else "$base and 'root' in parents"
     }
 
     fun customWebDavFileUrl(baseUrl: String, remotePath: String): String {
@@ -102,7 +102,7 @@ object CloudSyncHelpers {
     }
 
     private fun escapeJson(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
+        value.replace("\\", "\\\\").replace("\"", "\\\"").map { if (it.code in 32..126) it.toString() else "\\u%04x".format(it.code) }.joinToString("")
 }
 
 /**
@@ -141,7 +141,7 @@ class CloudSyncManager(
             else -> null
         }
         if (proto != null && connections != null) {
-            connections.freshAccessToken(proto)?.let { return it.second }
+        try { connections.freshAccessToken(proto)?.let { return it.second } } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException || manualToken.isBlank()) throw e }
         }
         return manualToken.trim()
     }

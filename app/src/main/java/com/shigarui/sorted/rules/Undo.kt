@@ -31,7 +31,8 @@ object Undo {
 
     fun canUndo(e: AuditLogEntity): Boolean = when (e.status) {
         AuditStatus.MOVED.name -> isPhonePath(e.sourcePath) && isPhonePath(e.destPath)
-        AuditStatus.COPIED.name, AuditStatus.EXTRACTED.name -> isPhonePath(e.destPath)
+        AuditStatus.EXTRACTED.name -> isPhonePath(e.destPath) && e.detail.startsWith("New folder · ")
+            AuditStatus.COPIED.name -> isPhonePath(e.destPath)
         AuditStatus.DELETED.name -> e.destPath.contains("/${Trash.DIR_NAME}/")
         else -> false
     }
@@ -70,7 +71,7 @@ object Undo {
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not recreate ${parent.absolutePath}")
         val target = if (original.exists()) Trash.freeName(parent, original.name) else original
         App.prefs.holdFromRules(target.absolutePath) // before the rename, so the folder watcher never sees it unheld
-        val back = if (now.renameTo(target)) {
+        val back = if (runCatching { java.nio.file.Files.move(now.toPath(), target.toPath()) }.isSuccess) {
             target.absolutePath
         } else {
             // Different volumes (SD card <-> phone): copy back, then remove the moved copy

@@ -54,8 +54,8 @@ class ChdFile private constructor(
             }
         val isData: Boolean get() = type != "AUDIO"
 
-        /** First frame of real disc data: a pregap that is stored in the file (not "V"irtual) comes first. */
-        val dataStart: Long get() = startFrame + if (pregapType.startsWith("V")) 0 else pregap
+        /** The V prefix identifies pregap frames stored in the CHD. */
+        val dataStart: Long get() = startFrame + if (pregapType.startsWith("V")) pregap else 0
     }
 
     private val hunkCount = mapType.size
@@ -305,11 +305,17 @@ class ChdFile private constructor(
             val unitBytes = h.be32(60)
             if (hunkBytes <= 0 || hunkBytes > MAX_HUNK_BYTES || unitBytes <= 0 || logical < 0) throw IOException("The CHD header is damaged")
             if (h.copyOfRange(104, 124).any { it.toInt() != 0 }) throw IOException("This CHD needs a parent file, which can't be read")
-            val hunks = (logical + hunkBytes - 1) / hunkBytes
+            val hunks = if (logical == 0L) 0L else 1 + (logical - 1) / hunkBytes
             if (hunks > MAX_HUNKS) throw IOException("This CHD has too many hunks to read")
             val count = hunks.toInt()
 
             val compressed = h.be32(16) != 0
+            if (mapOffset < 124 || mapOffset > length - (if (compressed) 16L else 4L * count))
+                throw IOException("Missing CHD map")
+            if (compressed) {
+                raf.seek(mapOffset)
+                if (raf.readInt().toLong() !in 0L..minOf(33554432L, length - mapOffset - 16)) throw IOException("Invalid map size")
+            }
             val type = ByteArray(count)
             val offset = LongArray(count)
             val len = IntArray(count)
@@ -440,7 +446,7 @@ class ChdFile private constructor(
             }
             var start = 0L
             val tracks = raw.sortedBy { it.number }.map {
-                Track(it.number, it.type, it.frames, it.pregap, it.pgType, start).also { _ -> start += (it.frames + 3) / 4 * 4L }
+                Track(it.number, it.type, it.frames, it.pregap, it.pgType, start).also { _ -> start += (it.frames + 3L) / 4 * 4L }
             }
             return tracks to gd
         }

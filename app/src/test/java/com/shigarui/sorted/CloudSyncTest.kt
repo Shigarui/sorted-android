@@ -48,7 +48,7 @@ class CloudSyncTest {
     @Test
     fun googleDriveQueryEscapesQuotesAndIncludesOptionalFolder() {
         assertEquals(
-            "name = 'sorted-rules.md' and trashed = false",
+            "name = 'sorted-rules.md' and trashed = false and 'root' in parents",
             CloudSyncHelpers.googleDriveSearchQuery(),
         )
         assertEquals(

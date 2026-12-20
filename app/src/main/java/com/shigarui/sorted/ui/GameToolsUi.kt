@@ -72,6 +72,7 @@ import com.shigarui.sorted.data.RuleAction
 import com.shigarui.sorted.data.SortRuleEntity
 import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.data.TriggerMode
+import com.shigarui.sorted.games.CueSheet
 import com.shigarui.sorted.games.GameCollection
 import com.shigarui.sorted.games.GameCompress
 import com.shigarui.sorted.games.GameDupes
@@ -208,8 +209,15 @@ private suspend fun trashFiles(files: List<File>, permanent: Boolean = false): I
     var n = 0
     for (f in files) {
         val entry = FileEntry(StorageType.LOCAL, f.absolutePath, f.name, f.isDirectory, f.length(), f.lastModified())
-        val all = listOf(entry) + GameSort.companions(entry)
-        for (e in all) if (runCatching { App.storage.delete(e, permanent = permanent) }.isSuccess && e == entry) n++
+        val companions = GameSort.companions(entry)
+        if (runCatching { App.storage.delete(entry, permanent = permanent) }.isFailure) continue
+        n++
+        if (companions.isEmpty()) continue
+        val retained = f.parentFile?.listFiles()?.filter { it.extension.equals("cue", true) } ?: continue
+        val references = retained.map { CueSheet.files(it) }
+        if (references.any { it.isEmpty() }) continue
+        val protected = references.flatten().map { it.lowercase() }.toSet()
+        for (e in companions) if (e.name.lowercase() !in protected) runCatching { App.storage.delete(e, permanent = permanent) }
     }
     n
 }
@@ -228,7 +236,7 @@ private fun RenameTool(dir: File) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         AccentButton("Find names", enabled = !run.busy) {
             run.job = scope.launch {
-                val ra = File(App.prefs.retroArchDir).takeIf { it.isDirectory }
+            val ra = withContext(Dispatchers.IO) { File(App.prefs.retroArchDir).takeIf { it.isDirectory } }
                 val r = runCatching {
                     withContext(Dispatchers.IO) {
                         GameRename.plan(dir, App.gameDats, ra, progress = { d, t, n -> run.progress = if (t == 0) 0f else d / t.toFloat(); run.label = n }, cancelled = { run.cancelled() })
@@ -240,7 +248,7 @@ private fun RenameTool(dir: File) {
         }
         val toDo = items?.filter { it.file in picked && it.status == GameRename.Status.RENAME }.orEmpty()
         if (toDo.isNotEmpty()) FrostButton("Rename ${toDo.size}", enabled = !run.busy) {
-            scope.launch {
+            if (!run.busy) run.job = scope.launch {
                 val res = withContext(Dispatchers.IO) { GameRename.apply(toDo) { from, to -> App.fileIndex.touch(from.absolutePath); App.fileIndex.touch(to.absolutePath) } }
                 toast(ctx, "Renamed ${res.renamed}" + if (res.failed.isNotEmpty()) ", ${res.failed.size} failed" else "")
                 res.failed.forEach { AppLog.w("GameRename", it) }
@@ -338,7 +346,7 @@ private fun DupesTool(dir: File) {
 
     fun executeRemove(permanent: Boolean) {
         val list = picked.toList()
-        scope.launch {
+        if (!run.busy) run.job = scope.launch {
             val n = trashFiles(list, permanent = permanent)
             toast(ctx, if (permanent) "Deleted $n file(s) for good" else "Moved $n file(s) to the trash")
             groups = null; picked = emptySet(); refreshPanes()
@@ -365,6 +373,7 @@ private fun DupesTool(dir: File) {
                 val found = withContext(Dispatchers.IO) {
                     val files = GameDupes.gameFiles(dir, subfolders)
                     val ex = if (exact) GameDupes.exactDuplicates(files, { d, t -> run.progress = if (t == 0) 0f else d / t.toFloat(); run.label = "Comparing $d of $t" }, { run.cancelled() }) else emptyList()
+                    if (run.cancelled()) throw kotlinx.coroutines.CancellationException()
                     val regions = App.prefs.gameRegions.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                     val g = if (oneG1R) GameDupes.oneGameOneRom(files, regions, ex.flatMap { it.remove }.toSet()) else emptyList()
                     ex + g
@@ -630,7 +639,7 @@ private fun FixupsTool(dir: File) {
                                 val r = runCatching {
                                     withContext(Dispatchers.IO) {
                                         RomTools.apply(f, fix) { orig ->
-                                            App.storage.trashFor(orig.absolutePath)?.moveToTrash(orig.absolutePath) ?: orig.delete()
+                                            App.storage.trashFor(orig.absolutePath)?.moveToTrash(orig.absolutePath) ?: if (fix == RomTools.Fix.TRIM_NDS) java.nio.file.Files.move(orig.toPath(), File(orig.parent, orig.name + ".untrimmed").toPath()) else orig.delete()
                                         }
                                     }
                                 }
@@ -666,13 +675,13 @@ private fun RaTool(dir: File) {
         AccentButton("Check", enabled = !run.busy) {
             run.job = scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) { ra.check(dir, subfolders, { d, t, n -> run.progress = if (t == 0) 0f else d / t.toFloat(); run.label = n }, { run.cancelled() }) }
+                    withContext(Dispatchers.IO) { ra.checkCancellable(dir, subfolders, { d, t, n -> run.progress = if (t == 0) 0f else d / t.toFloat(); run.label = n }, { run.cancelled() }) }
                 }.onSuccess { results = it }.onFailure { com.shigarui.sorted.AppLog.e("RA", "Check failed", it); toast(ctx, it.message ?: it.javaClass.simpleName) }
             }
         }
         if (!results.isNullOrEmpty()) FrostButton("Save report") {
             scope.launch {
-                val f = withContext(Dispatchers.IO) { saveHtml("retroachievements", raHtml(dir.name, results!!)) }
+                val f = runCatching { withContext(Dispatchers.IO) { saveHtml("retroachievements", raHtml(dir.name, results!!)) } }.getOrElse { toast(ctx, "Could not save report"); return@launch }
                 toast(ctx, "Saved ${f.name} in Download/Sorted")
                 runCatching { LocalStorage.openLocalFile(ctx, FileEntry(StorageType.LOCAL, f.absolutePath, f.name, false, f.length(), f.lastModified())) }
             }
@@ -733,10 +742,10 @@ private fun ReportTool(dir: File) {
         AccentButton("Make report", enabled = !run.busy) {
             run.job = scope.launch {
                 run.label = "Scanning…"
-                val (f, rep) = withContext(Dispatchers.IO) {
+                val (f, rep) = runCatching { withContext(Dispatchers.IO) {
                     val rep = GameCollection.scan(dir)
                     saveHtml("collection", GameCollection.html(rep, dir.name)) to rep
-                }
+                } }.getOrElse { toast(ctx, "Could not save report"); return@launch }
                 summary = "${rep.games.size} files · ${rep.consoles.size} consoles · ${rep.multi.size} on more than one console → ${f.name}"
                 runCatching { LocalStorage.openLocalFile(ctx, FileEntry(StorageType.LOCAL, f.absolutePath, f.name, false, f.length(), f.lastModified())) }
                     .onFailure { toast(ctx, "Saved ${f.name} in Download/Sorted") }
@@ -755,7 +764,7 @@ fun GamesSettingsCard() {
     var raDir by remember { mutableStateOf(App.prefs.retroArchDir) }
     var raUser by remember { mutableStateOf(App.prefs.raUser) }
     var raKey by remember { mutableStateOf("") }
-    val hasKey = remember(raKey) { App.prefs.raKey.isNotBlank() }
+    var hasKey by remember { mutableStateOf(App.prefs.raKey.isNotBlank()) }
     val lists = remember { com.shigarui.sorted.games.Console.entries.filter { App.gameDats.isDownloaded(it) }.map { it.label } }
 
     GlassCard {
@@ -779,11 +788,11 @@ fun GamesSettingsCard() {
                 App.prefs.gameRegions = regions
                 App.prefs.retroArchDir = raDir
                 App.prefs.raUser = raUser
-                if (raKey.isNotBlank()) App.prefs.raKey = raKey
+                        if (raKey.isNotBlank()) { App.prefs.raKey = raKey; hasKey = true }
                 raKey = ""
                 toast(ctx, "Saved")
             }
-            if (hasKey) FrostButton("Forget key") { App.prefs.raKey = ""; raKey = " "; raKey = ""; toast(ctx, "Key removed") }
+            if (hasKey) FrostButton("Forget key") { App.prefs.raKey = ""; hasKey = false; raKey = ""; toast(ctx, "Key removed") }
         }
         Text(
             if (lists.isEmpty()) "No name lists downloaded yet." else "Name lists on this phone: ${lists.joinToString(", ")}",

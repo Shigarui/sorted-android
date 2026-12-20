@@ -260,8 +260,7 @@ class SftpFs(
         withChannel { it.rename(RemotePaths.normalize(from), RemotePaths.normalize(to)) }
 
     override suspend fun openRead(path: String): InputStream = withContext(Dispatchers.IO) {
-        val ses = session()
-        val ch = (ses.openChannel("sftp") as ChannelSftp).also { it.connect(10_000) }
+        val ch = openChannel()
         try {
             ReleasingInputStream(ch.get(RemotePaths.normalize(path))) { ch.disconnect() }
         } catch (e: SftpException) {
@@ -313,12 +312,17 @@ class FtpFs(
         val c: FTPClient = if (secure) {
             FTPSClient("TLS", false).apply {
                 if (conn.allowSelfSigned) trustManager = TrustManagerUtils.getAcceptAllTrustManager()
+                else {
+                    trustManager = TrustManagerUtils.getDefaultTrustManager(null)
+                    isEndpointCheckingEnabled = true
+                }
             }
         } else {
             FTPClient()
         }
         c.connectTimeout = 15_000
         c.defaultTimeout = 30_000
+        c.setDataTimeout(java.time.Duration.ofSeconds(60))
         c.controlEncoding = "UTF-8"
         c.setControlKeepAliveTimeout(Duration.ofSeconds(20))
         try {
@@ -409,6 +413,7 @@ class FtpFs(
         if (norm == "/") return RemoteItem("/", "/", true)
         val parent = parentOf(norm)
         val name = FilePaths.name(norm)
+        withControl { c -> if (c.hasFeature("MLST")) c.mlistFile(norm)?.let { it.name = name; toItem(parent, it, c) } else null }?.let { return it }
         return list(parent).firstOrNull { it.name == name }
     }
 
@@ -528,7 +533,7 @@ class DavFs(
     private fun url(path: String, dir: Boolean = false): HttpUrl {
         val b = base.newBuilder()
         for (seg in FilePaths.segments(path)) b.addPathSegment(seg)
-        if (dir) b.addPathSegment("")
+        if (dir && FilePaths.segments(path).isNotEmpty()) b.addPathSegment("")
         return b.build()
     }
 
@@ -553,7 +558,7 @@ class DavFs(
         http.newCall(NasClient.propfindRequest(url(norm, dir = true), "1")).executeCancellable().use { res ->
             check(res, "List $norm")
             authSettled = true
-            toItems(res.body!!.byteStream()).filter { it.path != norm }
+            toItems(res.body!!.byteStream()).filter { it.path != norm && parentOf(it.path) == norm }
         }
     }
 
@@ -562,7 +567,7 @@ class DavFs(
         http.newCall(NasClient.propfindRequest(url(norm), "0")).executeCancellable().use { res ->
             if (res.code == 404) return@use null
             check(res, "Check ${FilePaths.name(norm)}")
-            toItems(res.body!!.byteStream()).firstOrNull()
+            toItems(res.body!!.byteStream()).firstOrNull { it.path == norm }
         }
     }
 
@@ -597,22 +602,34 @@ class DavFs(
      * dropped connection never leaves a half file under the real name; the `.part` is deleted on failure.
      */
     override suspend fun write(path: String, size: Long, input: InputStream, onBytes: ((Long) -> Unit)?) {
+        writeWithRetry(path, size, input, onBytes, null)
+    }
+
+    internal suspend fun writeWithRetry(path: String, size: Long, input: InputStream, onBytes: ((Long) -> Unit)?, reopen: (suspend () -> InputStream)?) {
         val norm = RemotePaths.normalize(path)
         // Settle Basic vs Digest with a repeatable request first: the upload body can only be sent once.
         if (!authSettled) runCatching { list(parentOf(norm)) }
         DavUpload.viaPartial(
             norm,
-            put = { partial -> put(partial, FileKind.mimeFromName(FilePaths.name(norm)), size, input, onBytes) },
+            put = { partial ->
+                val mime = FileKind.mimeFromName(FilePaths.name(norm))
+                try { put(partial, mime, size, input, onBytes) }
+                catch (e: ExpiredDigest) {
+                    if (reopen == null) throw e
+                    reopen().use { put(partial, mime, size, it, onBytes) }
+                }
+            },
             move = { from, to, overwrite -> move(from, to, overwrite) },
             isFolder = { stat(it)?.isDir == true },
             remove = { delete(it, isDir = false) },
         )
     }
 
+    private class ExpiredDigest : IOException("WebDAV authorization expired")
     private suspend fun put(path: String, mime: String, size: Long, input: InputStream, onBytes: ((Long) -> Unit)?) = withContext(Dispatchers.IO) {
         val body = object : RequestBody() {
             override fun contentType(): MediaType = mime.toMediaType()
-            override fun contentLength(): Long = if (size > 0L) size else -1L
+            override fun contentLength(): Long = if (size >= 0L) size else -1L
             override fun isOneShot(): Boolean = true
             override fun writeTo(sink: BufferedSink) {
                 var sent = 0L
@@ -628,6 +645,7 @@ class DavFs(
             }
         }
         http.newCall(Request.Builder().url(url(path)).put(body).build()).executeCancellable().use {
+            if (it.code == 401) throw ExpiredDigest()
             check(it, "Upload ${FilePaths.name(path)}")
         }
     }

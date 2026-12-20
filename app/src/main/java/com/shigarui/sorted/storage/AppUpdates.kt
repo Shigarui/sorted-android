@@ -28,11 +28,15 @@ internal object AppUpdates {
     data class Result(val ready: Ready? = null, val error: String? = null)
     val results = MutableStateFlow<Map<String, Result>>(emptyMap())
     private val http by lazy {
-        OkHttpClient.Builder().followRedirects(false).readTimeout(45, TimeUnit.SECONDS).build()
+        ReleaseSources.baseClient.newBuilder().followRedirects(false).readTimeout(45, TimeUnit.SECONDS).build()
     }
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
     private fun fingerprint(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("update_identities", Context.MODE_PRIVATE)
+    fun forgetTrust(ctx: Context, id: String) {
+        prefs(ctx).edit().remove(id).remove("sign:$id").apply()
+        clear(id)
+    }
     fun expected(ctx: Context, id: String): String? =
         when (WatchImport.source(id)) {
             "shigarui/sorted-android" -> "com.shigarui.sorted"
@@ -95,9 +99,7 @@ internal object AppUpdates {
             ticket.checkpoint()
             // Remember a match only when it is anchored by an existing Android signature.
             val current = installed(ctx, identity.pkg)
-            if (current != null && current.signer == identity.signer && expected(ctx, job.repo) == null) {
-                prefs(ctx).edit().putString(job.repo, identity.pkg).apply()
-            }
+
             if (current != null && current.signer == identity.signer && expected(ctx, job.repo) == identity.pkg) {
                 WatchChecks.prefs(ctx).edit().putLong("code:${job.repo}", identity.code)
                     .putString("codeKey:${job.repo}", job.releaseKey)
@@ -122,7 +124,10 @@ internal object AppUpdates {
         repeat(5) { hop ->
             if (!UpdatePolicy.allowed(url, WatchImport.source(job.repo), hop == 0)) throw Refused("Unrecognized download host or path")
             ticket.checkpoint()
-            http.newCall(Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity").build()).execute().use { response ->
+            val call = http.newCall(Request.Builder().url(url).header("User-Agent", ReleaseSources.UA).header("Accept-Encoding", "identity").build())
+            ticket.networkCall = call
+            ticket.checkpoint()
+            call.execute().use { response ->
                 if (response.isRedirect) {
                     url = checkNotNull(url.resolve(checkNotNull(response.header("Location"))))
                     return@use

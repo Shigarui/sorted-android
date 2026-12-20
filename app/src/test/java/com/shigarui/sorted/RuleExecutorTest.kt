@@ -24,11 +24,42 @@ import org.junit.Test
 import java.io.IOException
 
 class RuleExecutorTest {
+    @Test fun repeatedFailuresCollapseAndSuccessClearsQueue() = runTest {
+        val rule = SortRuleEntity(name = "Recurring", sourcePath = "/in", matchPattern = "*", destPath = "/out")
+        val file = FileEntry(StorageType.LOCAL, "/in/file.txt", "file.txt", false, 10, 20)
+        val backend = FakeBackend(mutableMapOf("/in" to mutableListOf(file)), true)
+        val sink = FakeSink(mutableListOf(rule))
+        val executor = RuleExecutor(backend, sink)
+        repeat(3) { executor.runAll() }
+        assertEquals(2, sink.failures.single().retryCount)
+        backend.shouldFailTransfer = false
+        executor.runAll()
+        assertTrue(sink.failures.isEmpty())
+        assertEquals(1, backend.transfers.size)
+    }
+
+
+    @Test fun recurringCopySkipsUnchangedAndRechecksChangedFiles() = runTest {
+        val rule = SortRuleEntity(name = "Photos", sourcePath = "/in", matchPattern = "*", destPath = "/cloud",
+            destType = StorageType.REMOTE.name, action = RuleAction.COPY.name)
+        val file = FileEntry(StorageType.LOCAL, "/in/image.png", "image.png", false, 10, 20)
+        val backend = FakeBackend(mutableMapOf("/in" to mutableListOf(file)))
+        val sink = FakeSink(mutableListOf(rule))
+        val executor = RuleExecutor(backend, sink)
+        repeat(3) { executor.runAll() }
+        assertEquals(1, backend.transfers.size)
+        backend.filesByFolder.getValue("/in")[0] = file.copy(modifiedMs = 21)
+        executor.runAll()
+        assertEquals(2, backend.transfers.size)
+    }
 
     private class FakeSink(
         val rules: MutableList<SortRuleEntity> = mutableListOf(),
         val configs: MutableList<FolderSortConfigEntity> = mutableListOf(),
     ) : ExecutionSink {
+        private val copies = mutableMapOf<Pair<String, String>, com.shigarui.sorted.data.CopyReceipt>()
+        override suspend fun recordCopy(entry: com.shigarui.sorted.data.CopyReceipt) { copies[entry.ruleId to entry.path] = entry }
+        override suspend fun receipt(rule: String, path: String) = copies[rule to path]
         val audits = mutableListOf<AuditLogEntity>()
         val failures = mutableListOf<FailedTransferEntity>()
         val runCounts = mutableMapOf<String, Int>()

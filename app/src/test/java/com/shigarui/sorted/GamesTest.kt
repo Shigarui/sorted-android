@@ -150,8 +150,11 @@ class GamesTest {
         val file = File.createTempFile("trim", ".nds")
         try {
             val used = 262151
-            val data = ByteArray(used + 2048) { it.toByte() }
+            val data = ByteArray(used + 2048) { if (it < used) it.toByte() else 0 }
             java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(0x80, used)
+            val crc = RomTools.crc16(data, 0, 0x15e)
+            data[0x15e] = crc.toByte()
+            data[0x15f] = (crc shr 8).toByte()
             for (signed in listOf(false, true)) {
                 if (signed) { data[used] = 97; data[used + 1] = 99 }
                 file.writeBytes(data)

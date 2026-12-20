@@ -66,6 +66,7 @@ fun RulesScreen() {
     var editingRule by remember { mutableStateOf<Pair<SortRuleEntity, Boolean>?>(null) }
     var deleteRule by remember { mutableStateOf<SortRuleEntity?>(null) }
     var dryRunPreview by remember { mutableStateOf<ExecutionSummary?>(null) }
+    var previewRule by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -91,18 +92,17 @@ fun RulesScreen() {
             FrostButton("Dry Run", icon = Icons.Filled.Visibility, enabled = !running && rules.isNotEmpty()) {
                 scope.launch {
                     running = true
-                    val res = App.executor.runAll(dryRun = true)
-                    running = false
+                        val res = try { App.executor.runAll(dryRun = true) } finally { running = false }
+                    previewRule = null
                     dryRunPreview = res
                 }
             }
             FrostButton("Run All", icon = Icons.Filled.PlayArrow, enabled = !running && rules.isNotEmpty()) {
                 scope.launch {
                     running = true
-                    val res = App.executor.runAll(dryRun = false)
+                    val res = try { App.executor.runAll(dryRun = false) } finally { running = false }
                     App.prefs.lastRuleRunMs = System.currentTimeMillis()
                     App.prefs.lastRuleRunSummary = res.shortText()
-                    running = false
                     toast(ctx, res.shortText())
                 }
             }
@@ -182,6 +182,7 @@ fun RulesScreen() {
                                     onClick = {
                                         scope.launch {
                                             val res = App.executor.runAll(onlyRuleId = rule.id, dryRun = true)
+                                previewRule = rule.id
                                             dryRunPreview = res
                                         }
                                     },
@@ -320,9 +321,10 @@ fun RulesScreen() {
             confirmButton = {
                 if (summary.planned.isNotEmpty()) {
                     TextButton(onClick = {
+                        val selected = previewRule
                         dryRunPreview = null
                         scope.launch {
-                            val res = App.executor.runAll(dryRun = false)
+                            val res = App.executor.runAll(onlyRuleId = selected, dryRun = false)
                             toast(ctx, res.shortText())
                         }
                     }) { Text("Execute Now") }

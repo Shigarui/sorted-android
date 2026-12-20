@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) com.shigarui.sorted.ui.Controller.clearPressed()
         if (!hasFocus) com.shigarui.sorted.ui.Controller.stopHeld()
     }
 

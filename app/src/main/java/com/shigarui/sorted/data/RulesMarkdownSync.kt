@@ -219,7 +219,13 @@ object RulesMarkdownSync {
         val localDir = File(ctx.filesDir, "workspace").apply { mkdirs() }
         val localFile = File(localDir, FILE_NAME)
         val localChanged = !localFile.exists() || stripUpdatedLine(localFile.readText()) != stripUpdatedLine(content)
-        if (localChanged) localFile.writeText(content, Charsets.UTF_8)
+        if (localChanged) {
+            val tmp = java.io.File.createTempFile(".rules-", ".tmp", localFile.parentFile)
+            try {
+                tmp.writeText(content)
+                java.nio.file.Files.move(tmp.toPath(), localFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } finally { tmp.delete() }
+        }
 
         if (safTreeUri.isBlank()) {
             return WriteResult(true, "Saved local workspace (${rules.size} rules)")
@@ -242,8 +248,8 @@ object RulesMarkdownSync {
                 return WriteResult(false, "SAF sync failed: the folder didn't accept the file")
             }
             // Write a hidden copy first and read it back, so the full new version is safe before the real file is touched
-            tree.findFile(PART_NAME)?.delete()
-            val staged = tree.createFile("application/octet-stream", PART_NAME)
+        val stageName = PART_NAME + "-" + java.util.UUID.randomUUID()
+            val staged = tree.createFile("application/octet-stream", stageName)
                 ?: return WriteResult(false, "SAF sync failed: couldn't write in that folder (nothing changed)")
             if (!writeDoc(ctx, staged.uri, content) || readDoc(ctx, staged.uri) != content) {
                 runCatching { staged.delete() }
@@ -253,7 +259,7 @@ object RulesMarkdownSync {
                 runCatching { staged.delete() }
                 WriteResult(true, "Synced ${rules.size} rules to SAF")
             } else {
-                WriteResult(false, "SAF sync failed while replacing $FILE_NAME; the new version is kept as $PART_NAME")
+                WriteResult(false, "SAF sync failed while replacing $FILE_NAME; the new version is kept as $stageName")
             }
         } catch (e: Exception) {
             AppLog.e("MdSync", "SAF mirror failed", e)

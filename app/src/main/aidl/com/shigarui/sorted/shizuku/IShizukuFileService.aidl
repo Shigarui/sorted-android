@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor;
 interface IShizukuFileService {
     void destroy() = 16777114;
 
-    String listDir(String path) = 1;
+    ParcelFileDescriptor listDir(String path) = 1;
     boolean exists(String path) = 2;
     boolean mkdir(String path) = 3;
     boolean createFile(String path) = 4;
@@ -15,7 +15,7 @@ interface IShizukuFileService {
     boolean movePath(String srcPath, String dstPath, boolean overwrite) = 8;
     ParcelFileDescriptor openFile(String path, String mode) = 9;
     String statSummary(String path) = 10;
-    String searchDir(String rootPath, String query, int maxResults) = 11;
+    ParcelFileDescriptor searchDir(String rootPath, String query, int maxResults) = 11;
     boolean isDirectory(String path) = 12;
     long fileLength(String path) = 13;
 }

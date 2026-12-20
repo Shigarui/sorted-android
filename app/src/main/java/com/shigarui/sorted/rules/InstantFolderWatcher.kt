@@ -33,10 +33,17 @@ class InstantFolderWatcher(
         scope.launch { refresh() }
     }
 
+    private val epoch = java.util.concurrent.atomic.AtomicLong()
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
     suspend fun refresh() {
-        stopAll()
-        if (!prefs.instantWatchEnabled) return
+        refreshLock.lock()
+        try { rebuild() } finally { refreshLock.unlock() }
+    }
 
+    private suspend fun rebuild() {
+        if (!prefs.instantWatchEnabled) return stopAll()
+
+        val generation = epoch.get()
         val rules = repo.getRules().filter { it.enabled && it.srcStorage == StorageType.LOCAL && it.trigger == TriggerMode.INSTANT }
         val configs = repo.getFolderConfigs().associateBy { it.folderKey }
 
@@ -48,7 +55,9 @@ class InstantFolderWatcher(
             .map { it.sourcePath.trimEnd('/') }
             .distinct()
 
+        for (path in observers.keys.toList() - foldersToWatch.toSet()) observers.remove(path)?.stopWatching()
         for (dirPath in foldersToWatch) {
+            if (observers.containsKey(dirPath)) continue
             val dir = File(dirPath)
             if (!dir.exists() || !dir.isDirectory) continue
             try {
@@ -62,6 +71,9 @@ class InstantFolderWatcher(
                 }
                 observer.startWatching()
                 observers[dirPath] = observer
+                if (!prefs.instantWatchEnabled || generation != epoch.get()) {
+                    if (observers.remove(dirPath, observer)) observer.stopWatching()
+                }
             } catch (e: Exception) {
                 AppLog.w("Watcher", "Could not watch $dirPath: ${e.message}")
             }
@@ -74,8 +86,8 @@ class InstantFolderWatcher(
         debounceJobs.remove(key)?.cancel()
         debounceJobs[key] = scope.launch {
             delay(1_200L) // allow browser/download manager to finish writing
-            debounceJobs.remove(key)
-            if (!file.exists() || file.isDirectory) return@launch
+            if (!debounceJobs.remove(key, coroutineContext[kotlinx.coroutines.Job]!!)) return@launch
+            if (!prefs.instantWatchEnabled || key.substringBeforeLast("/") !in observers.keys || !file.exists() || file.isDirectory) return@launch
             val entry = FileEntry(
                 storage = StorageType.LOCAL,
                 path = file.absolutePath,
@@ -84,7 +96,7 @@ class InstantFolderWatcher(
                 size = file.length(),
                 modifiedMs = file.lastModified(),
             )
-            val result = executor.handleLandedFile(entry)
+            val result = executor.handleLandedFile(entry) { prefs.instantWatchEnabled && observers.containsKey(file.parent.orEmpty()) }
             if (result != null) {
                 AppLog.i("Watcher", "Instant sort ${file.name} -> $result")
             }
@@ -92,6 +104,9 @@ class InstantFolderWatcher(
     }
 
     fun stopAll() {
+        epoch.incrementAndGet()
+        debounceJobs.values.forEach { it.cancel() }
+        debounceJobs.clear()
         observers.values.forEach { runCatching { it.stopWatching() } }
         observers.clear()
     }

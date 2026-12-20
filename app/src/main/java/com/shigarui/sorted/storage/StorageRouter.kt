@@ -54,7 +54,7 @@ interface StorageBackend {
 
 sealed class TransferOutcome {
     /** [kept]: source files a move left in place because they changed or appeared while it ran (see [MoveCleanup]). */
-    data class Completed(val destPath: String, val itemCount: Int = 1, val kept: Int = 0) : TransferOutcome()
+    data class Completed(val destPath: String, val itemCount: Int = 1, val kept: Int = 0, val newFolder: Boolean = false) : TransferOutcome()
     data class Skipped(val reason: String) : TransferOutcome()
 }
 
@@ -238,7 +238,7 @@ class StorageRouter(
     private fun trashOf(item: Trash.Item): Trash =
         allTrashes().firstOrNull { it.isInTrash(item.trashPath) } ?: throw IOException("${item.name}'s drive isn't plugged in")
 
-    fun restoreFromTrash(item: Trash.Item): String = trashOf(item).restore(item)
+    fun restoreFromTrash(item: Trash.Item): String = trashOf(item).restore(item) { com.shigarui.sorted.App.prefs.holdFromRules(it) }
 
     fun deleteFromTrashForever(item: Trash.Item) = trashOf(item).deleteForever(item)
 
@@ -306,15 +306,19 @@ class StorageRouter(
             if (existed && !overwrite) {
                 return@withContext TransferOutcome.Skipped("Already extracted to ${target.absolutePath}")
             }
+            if (java.nio.file.Files.isSymbolicLink(target.toPath())) throw IOException("Cannot extract through a link")
+            target.parentFile?.mkdirs()
+            val working = if (existed) target else java.nio.file.Files.createTempDirectory(target.parentFile!!.toPath(), ".sorted-").toFile()
             try {
                 val count = ArchiveFs.extractAll(
                     archivePath = archive.path,
-                    destDir = target.absolutePath,
+                    destDir = working.absolutePath,
                     conflict = if (overwrite) ConflictPolicy.OVERWRITE else ConflictPolicy.RENAME,
                 )
-                TransferOutcome.Completed(target.absolutePath, count)
+                if (!existed) java.nio.file.Files.move(working.toPath(), target.toPath())
+                TransferOutcome.Completed(target.absolutePath, count, newFolder = !existed)
             } catch (e: Throwable) {
-                if (!existed) target.deleteRecursively() // don't leave a half-extracted folder that looks "done"
+                if (!existed) working.deleteRecursively()
                 throw if (e is OutOfMemoryError) IOException("${archive.name} is too large to extract on this device") else e
             }
         }
@@ -378,7 +382,7 @@ class StorageRouter(
 
         when {
             // Anything to or from a saved connection (SFTP / FTP / FTPS / WebDAV) streams through the phone
-            srcType == StorageType.REMOTE || destType == StorageType.REMOTE ->
+            srcType == StorageType.SAF || srcType == StorageType.REMOTE || destType == StorageType.REMOTE ->
                 transferStreaming(srcType, srcPath, destType, destDirPath, action, conflict, meter)
 
             // Local -> Local (automatically escalates to Shizuku if either end is in Android/data or Android/obb)
@@ -537,7 +541,9 @@ class StorageRouter(
         }
         StorageType.NAS_WEBDAV -> nas.stat(path)
         StorageType.REMOTE -> remote.stat(path)
-        StorageType.SAF -> null
+        StorageType.SAF -> DocumentFile.fromSingleUri(ctx, Uri.parse(path))?.takeIf { it.exists() }?.let {
+            FileEntry(type, path, it.name ?: throw IOException("Document name unavailable"), it.isDirectory, it.length(), it.lastModified())
+        }
     }
 
     private suspend fun gList(type: StorageType, path: String): List<FileEntry> = when (type) {
@@ -565,11 +571,28 @@ class StorageRouter(
             }
         }
         StorageType.REMOTE -> remote.openRead(path)
-        StorageType.SAF -> throw IOException("SAF source not supported here")
+        StorageType.SAF -> ctx.contentResolver.openInputStream(Uri.parse(path)) ?: throw IOException("Cannot open document")
     }
 
     /** [open] may be called again if the NAS retries an upload, so it must return a fresh stream each time. */
     private suspend fun gWrite(type: StorageType, path: String, size: Long, open: suspend () -> InputStream, onBytes: (Long) -> Unit) {
+        if (size <= 0 && type != StorageType.LOCAL) {
+            val staged = File.createTempFile("transfer-", ".part", ctx.cacheDir)
+            try {
+                val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                open().use { input -> staged.outputStream().use { output ->
+                    LocalStorage.copyStreamWithProgress(input, output) { if (job?.isActive == false) throw kotlinx.coroutines.CancellationException() }
+                } }
+                writeKnown(type, path, staged.length(), { staged.inputStream() }, onBytes)
+                if (staged.length() > 0 && gStat(type, path)?.size != staged.length())
+                    throw IOException("Could not confirm exported size. Original kept.")
+                return
+            } finally { staged.delete() }
+        }
+        writeKnown(type, path, size, open, onBytes)
+    }
+
+    private suspend fun writeKnown(type: StorageType, path: String, size: Long, open: suspend () -> InputStream, onBytes: (Long) -> Unit) {
         when (type) {
             StorageType.LOCAL -> {
                 var sent = 0L
@@ -578,7 +601,7 @@ class StorageRouter(
                 }
                 if (ShizukuBridge.isProtectedAndroidDir(path)) {
                     writeProtectedThenReplace(path) { part ->
-                        open().use { input -> ShizukuBridge.openOutputStream(part).use { copy(input, it) } }
+                        open().use { input -> ShizukuBridge.openOutputStream(part).commitOnSuccess { copy(input, it) } }
                     }
                 } else {
                     val dst = File(path).also { it.parentFile?.mkdirs() }
@@ -588,7 +611,7 @@ class StorageRouter(
                 }
             }
             StorageType.NAS_WEBDAV -> nas.upload(path, size, FileKind.mimeFromName(FilePaths.name(path)), onBytes, open)
-            StorageType.REMOTE -> open().use { input -> remote.write(path, size, input, onBytes) }
+            StorageType.REMOTE -> remote.writeStream(path, size, open, onBytes)
             StorageType.SAF -> throw IOException("SAF destination not supported here")
         }
         // Servers: the new file must report the expected size (phone storage is checked by the stream itself)
@@ -614,7 +637,7 @@ class StorageRouter(
             StorageType.LOCAL -> if (ShizukuBridge.isProtectedAndroidDir(entry.path)) ShizukuBridge.delete(entry.path) else LocalStorage.deleteLocal(entry.path)
             StorageType.NAS_WEBDAV -> nas.delete(entry.path)
             StorageType.REMOTE -> remote.delete(entry.path, entry.isDir)
-            StorageType.SAF -> throw IOException("SAF not supported here")
+            StorageType.SAF -> if (DocumentFile.fromSingleUri(ctx, Uri.parse(entry.path))?.delete() != true) throw IOException("Could not delete document")
         }
     }
 
@@ -666,13 +689,14 @@ class StorageRouter(
         conflict: ConflictPolicy,
         meter: ProgressMeter,
     ): TransferOutcome {
-        requireStreamable(srcType)
+
         requireStreamable(destType)
         if (destType == StorageType.REMOTE && RemotePaths.split(destDirPath).first.isEmpty()) {
             throw IOException("Open a connection folder in the other pane first")
         }
         meter.emit(0, 0, 0L, 0L, FilePaths.name(srcPath), phase = "Checking ${endpointName(srcType)}…", force = true)
         val src = gStat(srcType, srcPath) ?: throw IOException("Not found: ${FilePaths.name(srcPath)}")
+        if (srcType == StorageType.SAF && src.isDir) throw IOException("Select individual documents")
         val name = FilePaths.safeName(src.name)
         val destPath = resolveStreamDest(destType, destDirPath, name, conflict)
             ?: return TransferOutcome.Skipped("Destination already exists")
@@ -747,9 +771,12 @@ class StorageRouter(
         val dir = File(ctx.cacheDir, "remote_open").apply { mkdirs() }
         // Keep the cache small: drop staged files older than a day.
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
-        val out = File(dir, FilePaths.safeName(entry.name))
-        gOpen(entry.storage, entry.path).use { inp -> out.outputStream().use { o -> inp.copyTo(o, 128 * 1024) } }
-        out
+        val tmp = File.createTempFile("open-", ".part", dir)
+        try {
+            gOpen(entry.storage, entry.path).use { inp -> tmp.outputStream().use { o -> inp.copyTo(o, 128 * 1024) } }
+            val out = File(dir, tmp.nameWithoutExtension + "-" + FilePaths.safeName(entry.name))
+            java.nio.file.Files.move(tmp.toPath(), out.toPath()).toFile()
+        } finally { tmp.delete() }
     }
 
     /** Byte-accurate Local↔Local transfer when either source or destination is Shizuku-protected. */
@@ -927,7 +954,7 @@ class StorageRouter(
                 nas.download(srcNasPath).use { res ->
                     closeWhenCancelled(res) {
                         res.body!!.byteStream().use { input ->
-                            ShizukuBridge.openOutputStream(partPath).use { output ->
+                            ShizukuBridge.openOutputStream(partPath).commitOnSuccess { output ->
                                 LocalStorage.copyStreamWithProgress(StreamCheck.checked(input, expected, fileName), output) { onChunk?.invoke(it) }
                             }
                         }
@@ -960,7 +987,7 @@ class StorageRouter(
      */
     private suspend fun writeLocalReplacing(dstPath: String, write: suspend (java.io.OutputStream) -> Unit) {
         if (ShizukuBridge.isProtectedAndroidDir(dstPath)) {
-            writeProtectedThenReplace(dstPath) { part -> ShizukuBridge.openOutputStream(part).use { write(it) } }
+            writeProtectedThenReplace(dstPath) { part -> ShizukuBridge.openOutputStream(part).commitOnSuccess { write(it) } }
         } else {
             val dst = File(dstPath)
             if (dst.parentFile?.isDirectory != true) throw IOException("The folder for ${dst.name} isn't there")

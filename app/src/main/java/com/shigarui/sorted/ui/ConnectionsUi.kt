@@ -113,7 +113,9 @@ fun StoragePickerMenu(
                 text = {
                     Column {
                         Text(v.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val space = remember(v.path) { com.shigarui.sorted.storage.StorageVolumes.spaceOf(v.path) }
+                        val space = androidx.compose.runtime.produceState<com.shigarui.sorted.storage.DriveSpace?>(null, v.path) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.shigarui.sorted.storage.StorageVolumes.spaceOf(v.path) }
+                        }.value
                         Text(
                             v.path + (space?.let { " · ${it.longText}" } ?: "") + if (v.readOnly) " · read-only" else "",
                             style = MaterialTheme.typography.bodySmall,
@@ -294,24 +296,39 @@ fun ConnectionEditorDialog(
         }
     }
 
+    if (signingIn && protocol == RemoteProtocol.ONEDRIVE) {
+        androidx.compose.material3.TextButton(onClick = { OAuthBridge.cancel(); signingIn = false }) {
+            androidx.compose.material3.Text("Cancel browser sign-in")
+        }
+    }
     // OneDrive comes back from the browser through OAuthRedirectActivity.
+    androidx.compose.runtime.DisposableEffect(protocol) {
+        onDispose { if (protocol == RemoteProtocol.ONEDRIVE) OAuthBridge.cancel() }
+    }
     val redirect by OAuthBridge.results.collectAsState()
     LaunchedEffect(redirect) {
         val r = redirect ?: return@LaunchedEffect
-        OAuthBridge.consume()
+        val expected = OAuthBridge.pendingState
+        val verifier = OAuthBridge.pendingVerifier
+        try {
         if (protocol != RemoteProtocol.ONEDRIVE) return@LaunchedEffect
-        signingIn = false
+
         when {
             r.error != null -> result = false to "Microsoft sign-in: ${r.error}"
-            r.state != OAuthBridge.pendingState || r.code == null -> result = false to "Sign-in reply didn't match: try again"
+            expected.isBlank() || r.state != expected || r.code == null -> result = false to "Sign-in reply didn't match: try again"
             else -> try {
-                val (access, refresh) = OAuthTokens.oneDriveExchange(host, r.code, OAuthBridge.pendingVerifier)
+                val (access, refresh) = OAuthTokens.oneDriveExchange(host, r.code, verifier)
                 password = refresh
                 user = CloudAccounts.microsoft(access.value)
                 result = true to "Signed in" + if (user.isNotEmpty()) " as $user" else ""
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 result = false to (e.message ?: "Microsoft sign-in failed")
             }
+        }
+        } finally {
+            if (OAuthBridge.pendingState == expected) OAuthBridge.cancel()
+            signingIn = false
         }
     }
 

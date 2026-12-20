@@ -131,7 +131,7 @@ internal fun RuleFolderPicker(
                                 itemsIndexed(rows) { index, folder ->
                                     val focus = remember { FocusRequester() }
                                     if (index == 0 && !initialFocusSet) LaunchedEffect(Unit) {
-                                        focus.requestFocus()
+                                        runCatching { focus.requestFocus() }
                                         initialFocusSet = true
                                     }
                                     Row(Modifier.fillMaxWidth()
@@ -161,7 +161,7 @@ internal fun RuleFolderPicker(
                         ) { Text("Use this folder") }
                     }
                     if (rows != null && rows.isEmpty()) LaunchedEffect(Unit) {
-                        use.requestFocus()
+                        runCatching { use.requestFocus() }
                     }
                 }
             }

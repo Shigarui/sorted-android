@@ -87,14 +87,15 @@ class Trash(rootPath: String) {
      * Puts an item back where it was. If something new took its place, the restored copy gets a ` (restored)` name.
      * Returns the path it was restored to.
      */
-    fun restore(item: Item): String {
+    fun restore(item: Item, beforeRestore: (String) -> Unit = {}): String {
         val src = File(item.trashPath)
         if (!src.exists()) throw IOException("${item.name} is no longer in the trash")
         val original = File(item.originalPath.ifBlank { File(root, "Restored/${item.name}").absolutePath })
         val parent = original.parentFile ?: throw IOException("No folder to restore into")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Could not recreate ${parent.absolutePath}")
         val target = if (!original.exists()) original else freeName(parent, original.name)
-        if (!src.renameTo(target)) throw IOException("Could not restore ${item.name}")
+        beforeRestore(target.absolutePath)
+        java.nio.file.Files.move(src.toPath(), target.toPath())
         File(src.parentFile, ORIGIN).delete()
         src.parentFile?.delete()
         return target.absolutePath

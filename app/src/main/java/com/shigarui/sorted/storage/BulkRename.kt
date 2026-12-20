@@ -173,7 +173,7 @@ object BulkRename {
                 }
                 require(row.target.parentFile == now.file.parentFile && row.target.name == row.proposed &&
                     row.proposed !in setOf(".", "..")) { "Invalid destination" }
-                require(!Files.exists(row.target.toPath(), NOFOLLOW_LINKS)) { row.proposed + " already exists" }
+                require(!Files.exists(row.target.toPath(), NOFOLLOW_LINKS) || (key(row.proposed) == key(now.name) && Files.isSameFile(now.file.toPath(), row.target.toPath()))) { row.proposed + " already exists" }
                 require(key(row.proposed) == key(now.name) ||
                     key(row.proposed) !in current.names.getValue(now.file.parentFile!!)) { row.proposed + " already exists" }
             }
@@ -182,7 +182,12 @@ object BulkRename {
                 val dst = row.target
                 TargetLocks.withTargetBlocking("local:" + dst.absolutePath) {
                     require(stamp(src) == row.item.stamp) { src.name + " changed. Stopped." }
-                    Files.move(src.toPath(), dst.toPath())
+                    if (key(src.name) == key(dst.name)) {
+                        val mid = File(src.parent, ".sorted-" + java.util.UUID.randomUUID())
+                        Files.move(src.toPath(), mid.toPath())
+                        try { Files.move(mid.toPath(), dst.toPath()) }
+                        catch (e: Exception) { Files.move(mid.toPath(), src.toPath()); throw e }
+                    } else Files.move(src.toPath(), dst.toPath())
                     done += Row(Item(dst, stamp(dst)), src.name, false, null)
                 }
             }

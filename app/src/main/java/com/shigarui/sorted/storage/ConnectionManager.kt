@@ -24,6 +24,9 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     val connections: StateFlow<List<RemoteConnection>> = _connections
 
     private val clients = ConcurrentHashMap<String, RemoteFs>()
+    private val sources = ConcurrentHashMap<String, TokenSource>()
+    @Synchronized private fun sharedSource(conn: RemoteConnection): TokenSource =
+        sources.getOrPut(conn.id) { tokenSource(conn, { secretsFor(conn.id) }) { rememberRefreshToken(conn.id, it) } }
 
     // ------------------------------------------------------------------ saved connections
 
@@ -35,7 +38,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     /** Returns `(connection, freshAccessToken)` for a signed-in Google Drive, Dropbox, or OneDrive connection. */
     suspend fun freshAccessToken(protocol: RemoteProtocol): Pair<RemoteConnection, String>? {
         val conn = firstConnectionOf(protocol) ?: return null
-        val src = tokenSource(conn, { secretsFor(conn.id) }) { fresh -> rememberRefreshToken(conn.id, fresh) }
+        val src = sharedSource(conn)
         return conn to src.get()
     }
 
@@ -62,7 +65,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
             .put("rootPath", RemotePaths.normalize(conn.rootPath))
             .put("passive", conn.passive)
             .put("allowSelfSigned", conn.allowSelfSigned)
-            .put("hostKey", if (old == null || sameServer) conn.hostKeyFingerprint else "")
+            .put("hostKey", if (old == null) conn.hostKeyFingerprint else if (sameServer) old.optString("hostKey").ifBlank { conn.hostKeyFingerprint } else "")
         fun secret(key: String, new: String?) {
             val v = when (new) {
                 null -> old?.optString(key).orEmpty()
@@ -113,6 +116,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     @Synchronized
     private fun rememberRefreshToken(id: String, token: String) = updateField(id, "pass", prefs.encryptSecret(token))
 
+    @Synchronized
     private fun updateField(id: String, key: String, value: String) {
         val all = readRaw()
         all.firstOrNull { it.optString("id") == id }?.put(key, value) ?: return
@@ -130,13 +134,16 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     }
 
     private fun drop(id: String) {
+        sources.remove(id)
         clients.remove(id)?.close()
         _connections.value = load()
     }
 
+    @Synchronized
     fun closeAll() {
         clients.values.forEach { it.close() }
         clients.clear()
+        sources.clear()
     }
 
     private fun readRaw(): MutableList<JSONObject> {
@@ -181,7 +188,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
         RemoteProtocol.FTP, RemoteProtocol.FTPS -> FtpFs(conn, secrets)
         RemoteProtocol.WEBDAV -> DavFs(conn, secrets)
         RemoteProtocol.GDRIVE, RemoteProtocol.DROPBOX, RemoteProtocol.ONEDRIVE ->
-            cloud(conn, secrets) { token -> rememberRefreshToken(conn.id, token) }
+            cloudClient(conn, sharedSource(conn))
     }
 
     /** Access tokens for a cloud connection: refreshed from the stored refresh token (or Play Services for Google). */
@@ -198,7 +205,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
                     }
                 }
             }
-            RemoteProtocol.GDRIVE -> TokenSource {
+            RemoteProtocol.GDRIVE -> TokenSource({ GoogleDriveAuth.clearRejectedToken(appContext, it) }) {
                 if (conn.username.isBlank()) throw IOException("Not signed in to Google Drive: edit the connection and sign in")
                 GoogleDriveAuth.silentToken(appContext, conn.username)
             }
@@ -207,7 +214,10 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     }
 
     private fun cloud(conn: RemoteConnection, secrets: () -> RemoteSecrets, onNewRefresh: (String) -> Unit): RemoteFs {
-        val tokens = tokenSource(conn, secrets, onNewRefresh)
+        return cloudClient(conn, tokenSource(conn, secrets, onNewRefresh))
+    }
+
+    private fun cloudClient(conn: RemoteConnection, tokens: TokenSource): RemoteFs {
         return when (conn.protocol) {
             RemoteProtocol.DROPBOX -> DropboxFs(tokens)
             RemoteProtocol.ONEDRIVE -> OneDriveFs(tokens)
@@ -218,6 +228,7 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
     /** The swap steps of connection [id] (SFTP / FTP), for finishing an interrupted write; null if it's gone. */
     fun swapOpsFor(id: String): PartialWrite.Ops? = runCatching { fs(id) }.getOrNull()?.swapOps
 
+    @Synchronized
     private fun fs(id: String): RemoteFs {
         clients[id]?.let { return it }
         val conn = get(id) ?: throw IOException("Connection '$id' was removed. Add it again in Settings → Connections.")
@@ -332,7 +343,15 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
         val (_, inner) = RemotePaths.split(virtualPath)
         if (inner == "/") throw IOException("Open a connection folder first")
         val (_, client, server) = resolve(virtualPath)
-        client.write(server, size, input, onBytes)
+        if (client is DavFs) client.writeWithRetry(server, size, input, onBytes, null) else client.write(server, size, input, onBytes)
+    }
+    suspend fun writeStream(path: String, size: Long, open: suspend () -> InputStream, onBytes: (Long) -> Unit) {
+        val (_, client, server) = resolve(path)
+        if (server == "/") throw IOException("Open a connection folder first")
+        open().use { input ->
+            if (client is DavFs) client.writeWithRetry(server, size, input, onBytes, open)
+            else client.write(server, size, input, onBytes)
+        }
     }
 
     /** Short, secret-free summary for Diagnostics. */

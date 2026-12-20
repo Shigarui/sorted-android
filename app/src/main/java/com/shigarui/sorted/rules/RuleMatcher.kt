@@ -173,12 +173,15 @@ object RuleMatcher {
                 }
             }
             MatchMode.NAME_GLOB -> {
-                val glob = globToRegex(pattern)
-                return { file, path -> glob.matches(subject(file, pattern, path)) }
+                return { file, path -> wildcard(pattern, subject(file, pattern, path)) }
             }
             MatchMode.REGEX -> {
                 val regex = compiledRegex(pattern)
-                return { file, path -> regex?.containsMatchIn(subject(file, pattern, path)) ?: false }
+                return { file, path ->
+                    try { regex?.containsMatchIn(Bounded(subject(file, pattern, path))) ?: false }
+                    catch (_: MatchLimit) { false }
+                    catch (_: StackOverflowError) { false }
+                }
             }
         }
     }
@@ -210,6 +213,32 @@ object RuleMatcher {
             .map { it.trim().removePrefix("*.").removePrefix(".").lowercase(Locale.US) }
             .filter { it.isNotEmpty() }
             .toSet()
+
+    private class MatchLimit : RuntimeException()
+    private class Bounded(private val raw: String) : CharSequence by raw {
+        private var budget = 250000
+        override fun get(index: Int): Char {
+            if (--budget < 0) throw MatchLimit()
+            return raw[index]
+        }
+        override fun toString() = raw
+    }
+
+    private fun wildcard(pattern: String, name: String): Boolean {
+        var p = 0
+        var n = 0
+        var star = -1
+        var restart = 0
+        while (n < name.length) {
+            when {
+                pattern.getOrNull(p) == '*' -> { star = p++; restart = n }
+                p < pattern.length && (pattern[p] == '?' || pattern[p].equals(name[n], true)) -> { p++; n++ }
+                star >= 0 -> { p = star + 1; n = ++restart }
+                else -> return false
+            }
+        }
+        return pattern.drop(p).all { it == '*' }
+    }
 
     fun globToRegex(glob: String): Regex {
         val sb = StringBuilder("^")

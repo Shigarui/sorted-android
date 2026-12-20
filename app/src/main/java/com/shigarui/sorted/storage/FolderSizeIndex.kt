@@ -91,8 +91,7 @@ class FolderSizeIndex(
                     AppLog.w("Index", "Size index skipped for ${entry.storage}:${entry.path}: ${e.message}")
                 } finally {
                     markScanning(k, false)
-                    publish()
-                    persistIfDirty()
+                    scheduleFlush()
                 }
             }
         }
@@ -251,6 +250,16 @@ class FolderSizeIndex(
     private fun put(storage: StorageType, path: String, info: FolderSizeInfo) {
         map[keyOf(storage, path)] = info
         dirty = true
+    }
+
+    private val flushQueued = java.util.concurrent.atomic.AtomicBoolean()
+    private fun scheduleFlush() {
+        if (flushQueued.compareAndSet(false, true)) scope.launch {
+            kotlinx.coroutines.delay(750)
+            flushQueued.set(false)
+            publish()
+            persistIfDirty()
+        }
     }
 
     private fun publish() {

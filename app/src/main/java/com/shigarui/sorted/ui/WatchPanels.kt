@@ -122,7 +122,7 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
         WatchTools.flags(results[id], installed[id]?.version, errors[id], archived[id] ?: prefs.getBoolean("archived:$id", false), now,
             results[id]?.let { WatchChecks.compare(prefs, id, it, installed[id]) })
     }
-    val projects = ids.filter { WatchImport.source(it) !in ReleaseSources.presets }
+    val projects = ids.filter { WatchImport.source(it) !in ReleaseSources.presets }.distinctBy { WatchImport.source(it) }
     WatchPanel("Update health", close) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
@@ -142,10 +142,19 @@ internal fun HealthPanel(ids: Set<String>, results: Map<String, AppFeeds.Release
                             status = "Inspecting ${i + 1}/${projects.size} · $id"
                             try {
                                 val value = withContext(Dispatchers.IO) { ReleaseSources.archived(WatchImport.source(id)) }
-                                archived[id] = value
-                                prefs.edit().putBoolean("archived:$id", value).apply()
+                                for (key in ids.filter { WatchImport.source(it) == WatchImport.source(id) }) {
+                                    archived[key] = value
+                                    prefs.edit().putBoolean("archived:$key", value).apply()
+                                }
                             } catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { failures++ }
+                            catch (e: Exception) {
+                                failures++
+                                if (e is AppFeeds.CheckError && e.stop) {
+                                    status = "Rate limited. Retry later."
+                                    running = false
+                                    return@launch
+                                }
+                            }
                         }
                         status = "Archive status checked · ${projects.size - failures} succeeded · $failures unavailable"
                         running = false
@@ -183,7 +192,8 @@ internal fun SyncPanel(local: Map<String, AppFeeds.Channel>, apply: (Map<String,
     var message by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val combined = remote.orEmpty().keys + local.keys
+    val preview = remember(local, remote, preferRemote) { runCatching { WatchTools.merge(local, remote.orEmpty(), preferRemote) }.getOrNull() }
+    val combined = preview?.keys.orEmpty()
     val conflicts = local.keys.intersect(remote.orEmpty().keys).filter { local[it] != remote?.get(it) }
     WatchPanel("Sync app list", { if (!working) close() }) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -213,13 +223,14 @@ internal fun SyncPanel(local: Map<String, AppFeeds.Channel>, apply: (Map<String,
             }
             if (loaded) {
                 item {
+                if (preview == null) Text("Cannot merge these lists. Check channels and the 50-app limit.", color = Pal.Coral)
                     Text("${local.size} here · ${remote.orEmpty().size} remote · ${combined.size} merged (limit 50)", color = Pal.Text)
                     if (conflicts.isNotEmpty()) FilterChip(preferRemote, { preferRemote = !preferRemote },
                         label = { Text(if (preferRemote) "Conflicts · use remote channels" else "Conflicts · use this device’s channels") })
                 }
                 items(combined.sorted()) { id ->
                     val here = local[id]
-                    val there = remote?.get(id)
+                    val there = remote?.get(id) ?: preview?.get(id)
                     Text(when {
                         here == null -> "Add here · $id · $there"
                         there == null -> "Upload · $id · $here"
@@ -230,7 +241,7 @@ internal fun SyncPanel(local: Map<String, AppFeeds.Channel>, apply: (Map<String,
                 item {
                     Button(enabled = !working && combined.size in 1..AppFeeds.LIMIT, onClick = {
                         val target = checkNotNull(folder)
-                        val merged = WatchTools.merge(local, remote.orEmpty(), preferRemote)
+                        val merged = preview ?: return@Button
                         working = true
                         message = "Syncing…"
                         scope.launch {

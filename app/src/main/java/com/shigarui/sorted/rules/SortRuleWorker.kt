@@ -32,22 +32,19 @@ class SortRuleWorker(
                 triggerFilter = setOf(TriggerMode.SCHEDULED, TriggerMode.INSTANT),
                 dryRun = false,
             )
-            val (retriedOk, retriedFail) = App.executor.retryPendingFailures()
-            val text = buildString {
-                append(summary.shortText())
-                if (retriedOk > 0 || retriedFail > 0) {
-                    append(" · Queue retried: $retriedOk ok")
-                    if (retriedFail > 0) append(", $retriedFail left")
-                }
-            }
+            // Scheduled rules already revisit their sources. Never immediately replay the same work.
+            val text = summary.shortText()
             App.prefs.lastRuleRunMs = System.currentTimeMillis()
             App.prefs.lastRuleRunSummary = text
             AppLog.i("Worker", "Scheduled pass done: $text")
-            if (manual) RunRulesTileService.requestUpdate(applicationContext)
+
             Result.success()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLog.e("Worker", "Scheduled pass failed", e)
             if (inputData.getBoolean(KEY_MANUAL, false)) Result.failure() else Result.retry()
+        } finally {
+            if (inputData.getBoolean(KEY_MANUAL, false)) RunRulesTileService.requestUpdate(applicationContext)
         }
     }
 

@@ -1,5 +1,7 @@
 package com.shigarui.sorted.data
 
+import androidx.room.withTransaction
+
 import android.content.Context
 import android.os.Environment
 import com.shigarui.sorted.AppLog
@@ -88,10 +90,15 @@ class SortedRepo(
     suspend fun saveRule(rule: SortRuleEntity) {
         val now = System.currentTimeMillis()
         val updated = rule.copy(updatedAt = now)
+        val priorRule = db.rules().getById(updated.id)
         db.rules().upsert(updated)
         // Ensure a FolderSortConfig row exists so the user can toggle the folder on/off easily
         val fKey = updated.folderKey()
-        if (db.folderConfigs().get(fKey) == null) {
+        val previous = db.folderConfigs().get(fKey)
+        if (previous != null && updated.trigger == TriggerMode.INSTANT && !previous.watchInstant &&
+            (priorRule?.trigger != TriggerMode.INSTANT || priorRule.folderKey() != fKey)) {
+            db.folderConfigs().upsert(previous.copy(watchInstant = true, updatedAt = now))
+        } else if (previous == null) {
             db.folderConfigs().upsert(
                 FolderSortConfigEntity(
                     folderKey = fKey,
@@ -99,7 +106,7 @@ class SortedRepo(
                     folderPath = SortRuleEntity.normalizeKeyPath(updated.srcStorage, updated.sourcePath),
                     folderLabel = updated.sourceLabel.ifBlank { updated.sourcePath.substringAfterLast('/').ifBlank { "/" } },
                     autoSortEnabled = true,
-                    watchInstant = updated.trigger == TriggerMode.INSTANT,
+                    watchInstant = true,
                     updatedAt = now,
                 )
             )
@@ -110,20 +117,24 @@ class SortedRepo(
 
     suspend fun deleteRule(id: String) {
         db.rules().deleteById(id)
+        db.failedTransfers().clearRule(id)
+        db.auditLogs().clearReceipts(id)
         AppLog.i("Repo", "Deleted rule $id")
         afterRuleMutation()
     }
 
     suspend fun moveRulePriority(ruleId: String, delta: Int) {
-        val list = db.rules().getAll().toMutableList()
-        val idx = list.indexOfFirst { it.id == ruleId }
-        if (idx < 0) return
-        val target = (idx + delta).coerceIn(0, list.lastIndex)
-        if (target == idx) return
-        val item = list.removeAt(idx)
-        list.add(target, item)
-        val renumbered = list.mapIndexed { i, r -> r.copy(priority = (i + 1) * 10, updatedAt = System.currentTimeMillis()) }
-        db.rules().upsertAll(renumbered)
+        db.withTransaction {
+            val list = db.rules().getAll().toMutableList()
+            val idx = list.indexOfFirst { it.id == ruleId }
+            if (idx < 0) return@withTransaction
+            val target = (idx + delta).coerceIn(0, list.lastIndex)
+            if (target == idx) return@withTransaction
+            val item = list.removeAt(idx)
+            list.add(target, item)
+            val renumbered = list.mapIndexed { i, r -> r.copy(priority = (i + 1) * 10, updatedAt = System.currentTimeMillis()) }
+            db.rules().upsertAll(renumbered)
+        }
         afterRuleMutation()
     }
 
@@ -199,18 +210,24 @@ class SortedRepo(
         return deleted
     }
 
+    private val mirrorLock = kotlinx.coroutines.sync.Mutex()
     suspend fun syncMarkdownNow(): String {
+        mirrorLock.lock()
+        try {
         val rules = db.rules().getAll()
         val configs = db.folderConfigs().getAll()
         val summary = cloudSync?.pushAllEnabled(rules, configs)
             ?: RulesMarkdownSync.writeToWorkspaceAndSaf(ctx, prefs.syncTreeUri, rules, configs)
         prefs.lastSyncSummary = summary
-        return summary
+            return summary
+        } finally { mirrorLock.unlock() }
     }
 
     suspend fun pullMarkdownFromSaf(): String = pullMarkdownFrom(SyncProvider.SAF)
 
     suspend fun pullMarkdownFrom(provider: SyncProvider): String {
+        mirrorLock.lock()
+        try {
         val (status, parsed) = if (cloudSync != null) {
             cloudSync.pullFromProvider(provider)
         } else {
@@ -231,6 +248,7 @@ class SortedRepo(
         prefs.lastSyncSummary = msg
         onRulesChanged?.invoke()
         return msg
+        } finally { mirrorLock.unlock() }
     }
 
     suspend fun getBookmarks(): List<BookmarkEntity> = db.bookmarks().getAll()
@@ -268,10 +286,19 @@ class SortedRepo(
     suspend fun renderRulesMarkdown(): String =
         RulesMarkdownSync.render(db.rules().getAll(), db.folderConfigs().getAll())
 
+    private val mirrorRevision = java.util.concurrent.atomic.AtomicLong()
     private fun afterRuleMutation() {
         onRulesChanged?.invoke()
         if (prefs.autoSyncRulesMd) {
-            scope.launch { syncMarkdownNow() }
+            val revision = mirrorRevision.incrementAndGet()
+            scope.launch {
+                kotlinx.coroutines.delay(300)
+                if (revision == mirrorRevision.get()) try { syncMarkdownNow() }
+                catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    AppLog.w("Repo", "Rules mirror failed: " + e.javaClass.simpleName)
+                }
+            }
         }
     }
 

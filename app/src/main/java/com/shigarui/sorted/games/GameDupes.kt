@@ -21,7 +21,7 @@ object GameDupes {
             val kids = d.listFiles() ?: return
             val cueTracks = kids.filter { it.extension.equals("cue", true) }.flatMap { CueSheet.files(it).map(String::lowercase) }.toSet()
             for (k in kids) {
-                if (k.name.startsWith(".")) continue
+                if (java.nio.file.Files.isSymbolicLink(k.toPath()) || k.name.startsWith(".")) continue
                 if (k.isDirectory) { if (subfolders && depth < 4) walk(k, depth + 1); continue }
                 if (k.name.lowercase() in cueTracks) continue
                 val ext = k.extension.lowercase()
@@ -42,16 +42,40 @@ object GameDupes {
      * (their sizes differ, so the size check would never pair them).
      */
     fun exactDuplicates(files: List<File>, progress: (Int, Int) -> Unit = { _, _ -> }, cancelled: () -> Boolean = { false }): List<Group> {
-        val chdKeys = files.filter { it.extension.equals("chd", true) }.mapNotNull { f -> ChdFile.fingerprint(f)?.let { f to it } }
-        val chdGroups = chdKeys.groupBy({ it.second }, { it.first }).values.filter { it.size > 1 }
-        val plain = files - chdKeys.map { it.first }.toSet()
-        val bySize = plain.groupBy { it.length() }.filter { it.value.size > 1 }
+        val chdKeys = files.distinctBy { it.canonicalPath }.filter { !java.nio.file.Files.isSymbolicLink(it.toPath()) && it.extension.equals("chd", true) }.mapNotNull { f -> ChdFile.fingerprint(f)?.let { f to it } }
+        val chdGroups = chdKeys.groupBy({ it.second }, { it.first }).values.filter { it.size > 1 }.map { group ->
+            group.filter { f ->
+                runCatching {
+                    ChdFile.open(f, true).use { disc ->
+                        val md = java.security.MessageDigest.getInstance("SHA-1")
+                        var left = disc.logicalBytes
+                        var i = 0
+                        while (left > 0) {
+                            if (cancelled()) return emptyList()
+                            val n = minOf(left, disc.hunkBytes.toLong()).toInt()
+                            md.update(disc.hunk(i++), 0, n)
+                            left -= n
+                        }
+                        disc.logicalBytes > 0 && md.digest().joinToString("") { "%02x".format(it) }.equals(disc.rawSha1, true)
+                    }
+                }.getOrDefault(false)
+            }
+        }.filter { it.size > 1 }
+        val plain = files.distinctBy { it.canonicalPath }.filterNot { it.extension.equals("chd", true) }
+        val bySize = plain.groupBy { if (it.extension.equals("cue", true)) -1L else it.length() }.filter { it.value.size > 1 }
         val toHash = bySize.values.flatten()
         val hashes = HashMap<File, String>()
         toHash.forEachIndexed { i, f ->
             if (cancelled()) return emptyList()
             progress(i, toHash.size)
-            hashes[f] = runCatching { RomHash.hashFile(f, 0).sha1 }.getOrNull() ?: return@forEachIndexed
+            hashes[f] = runCatching {
+                val key = RomHash.hashFile(f, 0).sha1
+                if (!f.extension.equals("cue", true)) key else {
+                    val tracks = CueSheet.files(f)
+                    require(tracks.isNotEmpty())
+                    key + tracks.joinToString(":") { RomHash.hashFile(File(f.parent, it), 0).sha1 }
+                }
+            }.getOrNull() ?: return@forEachIndexed
         }
         val sameContent = toHash.filter { it in hashes }.groupBy { hashes[it]!! }.values.filter { it.size > 1 } + chdGroups
         return sameContent.map { same ->

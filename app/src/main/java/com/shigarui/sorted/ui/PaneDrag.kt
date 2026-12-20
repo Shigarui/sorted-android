@@ -1,5 +1,7 @@
 package com.shigarui.sorted.ui
 
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+
 import android.content.ClipData
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropSource
@@ -23,12 +25,13 @@ import com.shigarui.sorted.storage.FileEntry
  * (not read back from the clip), so only Sorted's own panes accept the drop.
  */
 object PaneDrag {
+    var token: String? = null
     var sourcePaneId by mutableStateOf<Int?>(null)
     var entries: List<FileEntry> = emptyList()
     /** Pane id currently under the finger, for the drop highlight. */
     var hoverPaneId by mutableStateOf<Int?>(null)
 
-    fun clear() { sourcePaneId = null; entries = emptyList(); hoverPaneId = null }
+    fun clear() { token = null; sourcePaneId = null; entries = emptyList(); hoverPaneId = null }
 }
 
 /** Makes a row icon a drag handle. Drags the whole selection when [entry] is selected, otherwise just [entry]. */
@@ -41,8 +44,9 @@ fun Modifier.paneDragSource(enabled: Boolean, pane: PaneState, entry: FileEntry)
                 val items = if (entry.path in pane.selectedPaths) pane.entries.filter { it.path in pane.selectedPaths } else listOf(entry)
                 PaneDrag.entries = items
                 PaneDrag.sourcePaneId = pane.id
+                PaneDrag.token = java.util.UUID.randomUUID().toString()
                 startTransfer(
-                    DragAndDropTransferData(ClipData.newPlainText("Sorted files", items.joinToString("\n") { it.name }))
+                    DragAndDropTransferData(ClipData.newPlainText("Sorted files", PaneDrag.token))
                 )
             },
             onDrag = { _, _ -> },
@@ -55,23 +59,27 @@ fun Modifier.paneDragSource(enabled: Boolean, pane: PaneState, entry: FileEntry)
 @Composable
 fun Modifier.paneDropTarget(enabled: Boolean, pane: PaneState, onDrop: (List<FileEntry>) -> Unit): Modifier {
     val drop by rememberUpdatedState(onDrop)
+    val accepting by rememberUpdatedState(enabled)
     val target = remember(pane.id) {
         object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
+                val clip = event.toAndroidDragEvent().clipData ?: return false
+                if (!accepting || PaneDrag.sourcePaneId == pane.id || PaneDrag.token == null ||
+                    clip.itemCount != 1 || clip.getItemAt(0).text?.toString() != PaneDrag.token) return false
                 val items = PaneDrag.entries
                 PaneDrag.hoverPaneId = null
                 if (items.isEmpty()) return false
                 drop(items)
                 return true
             }
-            override fun onEntered(event: DragAndDropEvent) { PaneDrag.hoverPaneId = pane.id }
+            override fun onEntered(event: DragAndDropEvent) { if (accepting && pane.id != PaneDrag.sourcePaneId) PaneDrag.hoverPaneId = pane.id }
             override fun onExited(event: DragAndDropEvent) { if (PaneDrag.hoverPaneId == pane.id) PaneDrag.hoverPaneId = null }
             override fun onEnded(event: DragAndDropEvent) { PaneDrag.clear() }
         }
     }
-    if (!enabled) return this
+
     return dragAndDropTarget(
-        shouldStartDragAndDrop = { PaneDrag.sourcePaneId != null && PaneDrag.sourcePaneId != pane.id },
+        shouldStartDragAndDrop = { PaneDrag.sourcePaneId != null },
         target = target,
     )
 }

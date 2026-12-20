@@ -99,6 +99,12 @@ class App : Application() {
                     fileIndex.touch(entry.sourcePath)
                     fileIndex.touch(entry.destPath)
                 }
+                override suspend fun logBatch(entries: List<AuditLogEntity>) {
+                    db.auditLogs().insertBatch(entries)
+                    entries.forEach { fileIndex.touch(it.sourcePath); fileIndex.touch(it.destPath) }
+                }
+                override suspend fun receipt(rule: String, path: String) = db.auditLogs().receipt(rule, path)
+                override suspend fun recordCopy(entry: com.shigarui.sorted.data.CopyReceipt) = db.auditLogs().recordCopy(entry)
                 override suspend fun recordRuleRun(ruleId: String, movedDelta: Int) = repo.recordRuleRun(ruleId, movedDelta)
                 override suspend fun enqueueFailure(item: FailedTransferEntity) = repo.enqueueFailure(item)
                 override suspend fun getPendingFailures(): List<FailedTransferEntity> = repo.getPendingFailures()

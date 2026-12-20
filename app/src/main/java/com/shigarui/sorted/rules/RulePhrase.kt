@@ -48,7 +48,9 @@ object RulePhrase {
         RuleAction.DELETE to listOf("delete", "deleting", "remove", "removing", "erase", "trash", "wipe", "clear", "purge", "empty"),
         RuleAction.COPY to listOf("copy", "copying", "backup", "back up", "duplicate", "mirror"),
         RuleAction.MOVE to listOf("move", "moving", "put", "send", "organize", "organise", "relocate"),
-    )
+    ).map { (action, verbs) -> action to verbs.map { Regex("""\b$it\b""") } }
+    private val punctuation = Regex("""[!?]""")
+    private val separators = Regex("""[^a-z0-9.+-]+""")
 
     // "doc" is left out on purpose: "docs" means the Documents category.
     private val KNOWN_EXTS = setOf(
@@ -128,7 +130,7 @@ object RulePhrase {
             val raw = m.groupValues[1].trim().trimEnd('.', ',')
             val folder = if (raw.startsWith("/")) raw else COMMON_FOLDERS.firstOrNull { it.equals(raw, ignoreCase = true) }
             if (folder != null) {
-                destPath = folder
+                destPath = if (folder == "Downloads") "Download" else folder
                 text = text.removeRange(m.range)
             }
         }
@@ -138,12 +140,12 @@ object RulePhrase {
             raw.startsWith("/") || COMMON_FOLDERS.any { it.equals(raw, ignoreCase = true) }
         }?.let { m ->
             val raw = m.groupValues[1]
-            sourcePath = if (raw.startsWith("/")) raw else COMMON_FOLDERS.first { it.equals(raw, ignoreCase = true) }
+            sourcePath = if (raw.startsWith("/")) raw else COMMON_FOLDERS.first { it.equals(raw, ignoreCase = true) }.let { if (it == "Downloads") "Download" else it }
             text = text.removeRange(m.range)
         }
 
-        val lower = " " + text.lowercase(Locale.US).replace(Regex("""[!?]"""), " ") + " "
-        val words = lower.split(Regex("""[^a-z0-9.+-]+""")).filter { it.isNotEmpty() }
+        val lower = " " + text.lowercase(Locale.US).replace(punctuation, " ") + " "
+        val words = lower.split(separators).filter { it.isNotEmpty() }
         fun has(vararg ws: String) = ws.any { w -> if (' ' in w) lower.contains(" $w") else w in words }
 
         // --- Action: the verb that comes first wins ("extract zips and delete the archive" is an Extract rule).
@@ -151,7 +153,7 @@ object RulePhrase {
             RuleAction.SORT_GAMES
         } else {
             ACTION_VERBS.mapNotNull { (act, verbs) ->
-                verbs.mapNotNull { v -> Regex("""\b$v\b""").find(lower)?.range?.first }.minOrNull()?.let { act to it }
+                verbs.mapNotNull { v -> v.find(lower)?.range?.first }.minOrNull()?.let { act to it }
             }.minByOrNull { it.second }?.first
         }
         action?.let { understood.add(0, "Action: ${it.label}") }

@@ -132,14 +132,14 @@ class DiscImage private constructor(private val closer: Closeable, private val u
         fun trackOf(f: File): File? {
             if (!f.extension.equals("cue", true)) return f
             val dir = f.parentFile ?: return null
-            val all = CueSheet.files(f)
+            val all = CueSheet.listed(f)
             val listed = all.firstOrNull()
-            val kids by lazy { dir.listFiles()?.filter { it.isFile } ?: emptyList() }
-            if (listed != null) {
-                File(dir, listed).takeIf { it.isFile }?.let { return it }
-                val bare = listed.substringAfterLast('\\').substringAfterLast('/')
-                kids.firstOrNull { it.name.equals(bare, ignoreCase = true) }?.let { return it }
-            }
+            val kids by lazy { dir.listFiles()?.filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) } ?: emptyList() }
+        if (listed != null) {
+            val leaf = listed.substringAfterLast('/').substringAfterLast('\\')
+            val actual = kids.firstOrNull { it.name.equals(leaf, true) }
+            if (actual != null) return CueSheet.resolveTrack(dir, actual.name)
+        }
             if (all.size > 1) return null // several tracks: guessing could pick an audio track
             val base = f.nameWithoutExtension
             val tracks = kids.filter { it.extension.lowercase() in setOf("bin", "iso", "img") }

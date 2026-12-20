@@ -153,16 +153,19 @@ class DavAuthInterceptor(private val creds: () -> Pair<String, String>) : Interc
 
     private fun digestHeader(req: Request, ch: Challenge, user: String, pass: String): String {
         val uri = req.url.encodedPath + (req.url.encodedQuery?.let { "?$it" } ?: "")
-        val ha1 = md5("$user:${ch.realm}:$pass")
-        val ha2 = md5("${req.method}:$uri")
+        val algorithm = ch.algorithm?.uppercase(Locale.ROOT) ?: "MD5"
+        if (algorithm !in setOf("MD5", "SHA-256")) throw IOException("Unsupported Digest algorithm")
+        fun hash(value: String) = MessageDigest.getInstance(algorithm).digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+        val ha1 = hash("$user:${ch.realm}:$pass")
+        val ha2 = hash("${req.method}:$uri")
         val sb = StringBuilder("Digest username=\"$user\", realm=\"${ch.realm}\", nonce=\"${ch.nonce}\", uri=\"$uri\"")
         if (ch.qop != null && ch.qop.split(',').any { it.trim() == "auth" }) {
             val count = String.format(Locale.US, "%08x", nc.incrementAndGet())
             val cnonce = ByteArray(8).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-            val response = md5("$ha1:${ch.nonce}:$count:$cnonce:auth:$ha2")
+            val response = hash("$ha1:${ch.nonce}:$count:$cnonce:auth:$ha2")
             sb.append(", qop=auth, nc=$count, cnonce=\"$cnonce\", response=\"$response\"")
         } else {
-            sb.append(", response=\"${md5("$ha1:${ch.nonce}:$ha2")}\"")
+            sb.append(", response=\"${hash("$ha1:${ch.nonce}:$ha2")}\"")
         }
         if (ch.opaque != null) sb.append(", opaque=\"${ch.opaque}\"")
         if (ch.algorithm != null) sb.append(", algorithm=${ch.algorithm}")
@@ -176,8 +179,7 @@ class DavAuthInterceptor(private val creds: () -> Pair<String, String>) : Interc
         return Challenge(params["realm"] ?: "", nonce, params["qop"], params["opaque"], params["algorithm"])
     }
 
-    private fun md5(s: String): String =
-        MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
 }
 
 /**
@@ -241,6 +243,7 @@ class NasClient(private val prefs: Prefs) {
                 res.isSuccessful || res.code == 207
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLog.w("Nas", "Heartbeat ping failed (${e.message}); re-probing")
             http.connectionPool.evictAll()
             forget("heartbeat failed")
@@ -252,7 +255,9 @@ class NasClient(private val prefs: Prefs) {
         if (activeBase == failed) forget(why)
     }
 
-    fun forget(why: String) {
+    @Volatile private var generation = 0L
+    @Synchronized fun forget(why: String) {
+        generation++
         if (activeBase != null) AppLog.i("Nas", "Forgetting NAS address ($why)")
         activeBase = null
         authSettled = false
@@ -268,6 +273,7 @@ class NasClient(private val prefs: Prefs) {
             resolve()
             _link.value
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val down = NasLink.Down(e.message ?: "Connection failed")
             _link.value = down
             down
@@ -275,6 +281,7 @@ class NasClient(private val prefs: Prefs) {
     }
 
     suspend fun resolve(): HttpUrl = lock.withLock {
+        val started = generation
         activeBase?.let { return it }
         _link.value = NasLink.Checking
         val tries = listOf(
@@ -302,6 +309,7 @@ class NasClient(private val prefs: Prefs) {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                             ProbeResult(via, raw, url, -1, e)
                         }
                         results.send(r)
@@ -337,8 +345,11 @@ class NasClient(private val prefs: Prefs) {
             throw e
         }
 
-        activeBase = chosen.url
-        _link.value = NasLink.Up(chosen.via, chosen.raw)
+        synchronized(this) {
+            if (started != generation) throw IOException("Network changed during connection")
+            activeBase = chosen.url
+            _link.value = NasLink.Up(chosen.via, chosen.raw)
+        }
         AppLog.i("Nas", "Connected via ${chosen.via}: ${chosen.raw}")
         chosen.url!!
     }
@@ -395,7 +406,9 @@ class NasClient(private val prefs: Prefs) {
         val url = dirUrl(base, norm)
         http.newCall(propfindRequest(url, "1")).executeCancellable().use { res ->
             check(res, "List $norm")
-            parsePropfind(res.body!!.byteStream()).filter { it.path != norm }
+            parsePropfind(res.body!!.byteStream()).mapNotNull { entry ->
+                RemotePaths.stripDavBase(Uri.decode(base.encodedPath), entry.path)?.let { entry.copy(path = it) }
+            }.filter { it.path != norm && FilePaths.parent(it.path) == norm }
         }
     }
 
@@ -409,7 +422,7 @@ class NasClient(private val prefs: Prefs) {
         http.newCall(propfindRequest(buildUrl(base, path), "0")).executeCancellable().use { res ->
             if (res.code == 404) return@use null
             check(res, "Stat $path")
-            parsePropfind(res.body!!.byteStream()).firstOrNull()
+            parsePropfind(res.body!!.byteStream()).firstOrNull { RemotePaths.stripDavBase(Uri.decode(base.encodedPath), it.path) == FilePaths.normalizeDav(path) }?.copy(path = FilePaths.normalizeDav(path))
         }
     }
 
@@ -493,6 +506,7 @@ class NasClient(private val prefs: Prefs) {
         open: suspend () -> InputStream,
     ) {
         withBase { base ->
+            repeat(2) { attempt ->
             val stream = open()
             val body = object : RequestBody() {
                 override fun contentType(): MediaType = mime.toMediaType()
@@ -515,12 +529,16 @@ class NasClient(private val prefs: Prefs) {
             val req = Request.Builder().url(buildUrl(base, path)).put(body).build()
             try {
                 http.newCall(req).executeCancellable().use {
+                    if (it.code == 401 && attempt == 0) return@repeat
                     check(it, "Upload ${FilePaths.name(path)}")
                     authSettled = true
+                    return@withBase
                 }
             } catch (e: Exception) {
-                runCatching { stream.close() }
                 throw e
+            } finally {
+                runCatching { stream.close() }
+            }
             }
         }
     }
@@ -628,6 +646,7 @@ class NasClient(private val prefs: Prefs) {
                             "getlastmodified" -> mod = runCatching { dateFmt.get()!!.parse(t)?.time ?: 0L }.getOrDefault(0L)
                             "getcontenttype" -> if (t.isNotEmpty()) type = t
                             "response" -> href?.let { h ->
+                            if (Uri.decode(h).split('/', '\\').any { it == "." || it == ".." } || Uri.decode(h).contains('\\')) return@let
                                 val decoded = hrefToPath(h)
                                 out += FileEntry(
                                     storage = StorageType.NAS_WEBDAV,

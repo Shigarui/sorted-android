@@ -165,7 +165,8 @@ private abstract class CloudBase(protected val tokens: TokenSource, private val 
                 val res = call.executeCancellable()
                 if (res.code == 401 && attempt == 0) {
                     res.close()
-                    tokens.invalidate()
+                    tokens.invalidate(req.header("Authorization")?.removePrefix("Bearer "))
+                if (req.body?.isOneShot() == true) throw IOException("Sign-in expired during upload. Retry the transfer.")
                     continue
                 }
                 if (res.isSuccessful) return@withContext res
@@ -520,24 +521,8 @@ class GDriveFs(tokens: TokenSource) : RemoteFs {
         if (n == "/") return Node("root", FOLDER, RemoteItem("/", "/", true))
         cache[n]?.let { return it }
         val parent = resolve(FilePaths.parent(n)) ?: return null
-        val name = FilePaths.name(n)
-        val matches = query(parent.id, " and name = ${CloudPaths.driveQueryLiteral(name)}").distinctBy { it.getString("id") }
-        val hit = if (matches.size == 1) {
-            val single = node(parent.item.path, matches.first())
-            if (single.item.name == name) {
-                single
-            } else {
-                list(parent.item.path)
-                cache[n]
-            }
-        } else {
-            // Multiple siblings share this name, or it's an exported Google Doc / disambiguated sibling:
-            // list the parent so disambiguation matches list() deterministically.
-            list(parent.item.path)
-            cache[n]
-        }
-        hit?.let { cache[n] = it }
-        return hit
+        list(parent.item.path)
+        return cache[n]
     }
 
     override suspend fun list(dir: String): List<RemoteItem> {
@@ -551,13 +536,13 @@ class GDriveFs(tokens: TokenSource) : RemoteFs {
             },
         )
         val nodes = raw.map { o -> node(parentPath, o, names[o.getString("id")]) }
-        val freshPaths = nodes.mapTo(HashSet(nodes.size)) { it.item.path }
+        val fresh = nodes.associate { it.item.path to it.id }
         val prefix = if (parentPath == "/") "/" else "$parentPath/"
-        val staleDirect = cache.keys.filter { k ->
-            k.startsWith(prefix) && !k.substring(prefix.length).contains('/') && k !in freshPaths
-        }
-        for (stale in staleDirect) {
-            cache.keys.removeAll { it == stale || it.startsWith("$stale/") }
+        val stale = cache.entries.filter { (key, value) ->
+            key.startsWith(prefix) && !key.substring(prefix.length).contains('/') && fresh[key] != value.id
+        }.mapTo(hashSetOf()) { it.key }
+        if (stale.isNotEmpty()) cache.keys.removeAll { key ->
+            key.startsWith(prefix) && prefix + key.substring(prefix.length).substringBefore('/') in stale
         }
         nodes.forEach { cache[it.item.path] = it }
         return nodes.map { it.item }
@@ -593,7 +578,7 @@ class GDriveFs(tokens: TokenSource) : RemoteFs {
         var url = "$base/${node.id}?fields=${q(fields)}"
         if (oldParent.id != newParent.id) url += "&addParents=${newParent.id}&removeParents=${oldParent.id}"
         api.send("PATCH", url, JSONObject().put("name", FilePaths.name(t)), "Rename ${FilePaths.name(f)}").close()
-        cache.keys.removeAll { it == f || it.startsWith("$f/") }
+        cache.keys.removeAll { it == t || it.startsWith("$t/") || it == f || it.startsWith("$f/") }
     }
 
     override suspend fun openRead(path: String): InputStream {
@@ -609,10 +594,10 @@ class GDriveFs(tokens: TokenSource) : RemoteFs {
         val n = RemotePaths.normalize(path)
         val name = FilePaths.name(n)
         val parent = resolve(FilePaths.parent(n)) ?: throw IOException("Folder not found: ${FilePaths.parent(n)}")
-        val existingId = cache[n]?.takeIf { it.mime != FOLDER }?.id
-            ?: query(parent.id, " and name = ${CloudPaths.driveQueryLiteral(name)}")
-                .firstOrNull { it.optString("mimeType") != FOLDER }
-                ?.getString("id")
+        val existing = resolve(n)
+        if (existing != null && (existing.mime == FOLDER || CloudPaths.driveExport(existing.mime) != null))
+            throw IOException("Choose a different name to avoid replacing a folder or Google document")
+        val existingId = existing?.id
         val what = "Upload $name"
         // Resumable session (one PUT): replaces the existing file's content instead of making a duplicate.
         val start = if (existingId != null) {

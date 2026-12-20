@@ -24,7 +24,16 @@ class ShizukuFileService : IShizukuFileService.Stub {
         exitProcess(0)
     }
 
-    override fun listDir(path: String): String {
+    private fun pipe(text: String): ParcelFileDescriptor {
+        val ends = ParcelFileDescriptor.createPipe()
+        kotlin.concurrent.thread(isDaemon = true) {
+            runCatching {
+                ParcelFileDescriptor.AutoCloseOutputStream(ends[1]).bufferedWriter().use { it.write(text) }
+            }
+        }
+        return ends[0]
+    }
+    override fun listDir(path: String): ParcelFileDescriptor {
         val children = File(path).listFiles() ?: error("Cannot read folder")
         val sb = StringBuilder()
         for (f in children) {
@@ -39,7 +48,7 @@ class ShizukuFileService : IShizukuFileService.Stub {
                 .append(cleanName).append('\t')
                 .append(cleanPath).append('\n')
         }
-        return sb.toString()
+        return pipe(sb.toString())
     }
 
     override fun exists(path: String): Boolean = File(path).exists()
@@ -143,16 +152,17 @@ class ShizukuFileService : IShizukuFileService.Stub {
         return "$count\t$bytes"
     }
 
-    override fun searchDir(rootPath: String, query: String, maxResults: Int): String {
+    override fun searchDir(rootPath: String, query: String, maxResults: Int): ParcelFileDescriptor {
+        val limit = maxResults.coerceIn(0, 5000)
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return ""
+        if (q.isEmpty()) return pipe("")
         val sb = StringBuilder()
         var found = 0
         fun walk(d: File, depth: Int) {
-            if (depth > 6 || found >= maxResults) return
+            if (depth > 6 || found >= limit) return
             val children = d.listFiles() ?: return
             for (f in children) {
-                if (found >= maxResults) return
+                if (found >= limit) return
                 if (f.name.lowercase().contains(q)) {
                     val isDir = if (f.isDirectory) "1" else "0"
                     val size = if (f.isDirectory) 0L else f.length()
@@ -170,7 +180,7 @@ class ShizukuFileService : IShizukuFileService.Stub {
             }
         }
         walk(File(rootPath), 0)
-        return sb.toString()
+        return pipe(sb.toString())
     }
 
     private fun copyDir(srcDir: File, dstDir: File): Boolean {

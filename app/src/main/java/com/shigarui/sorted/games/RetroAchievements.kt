@@ -30,7 +30,15 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
     }
 
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
-    private val games = HashMap<Int, List<RaGame>>()
+    private val cancellation = ThreadLocal<() -> Boolean>()
+
+    suspend fun checkCancellable(dir: File, subfolders: Boolean, progress: (Int, Int, String) -> Unit,
+                                 cancelled: () -> Boolean): List<Result> {
+        cancellation.set(cancelled)
+        return try { check(dir, subfolders, progress, cancelled) }
+        finally { cancellation.remove() }
+    }
+    private val games = java.util.concurrent.ConcurrentHashMap<Int, List<RaGame>>()
 
     /** Where [check] gets a console's game list; tests swap it (org.json isn't available in JVM tests). */
     internal var listFor: (Int) -> List<RaGame> = { gamesFor(it) }
@@ -67,11 +75,19 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
             .addQueryParameter("z", user()).addQueryParameter("y", key())
             .addQueryParameter("i", raId.toString()).addQueryParameter("h", "1").addQueryParameter("f", "1")
             .build()
-        http.newCall(Request.Builder().url(url).header("User-Agent", "Sorted-Android").build()).execute().use { r ->
+        val call = http.newCall(Request.Builder().url(url).header("User-Agent", "Sorted-Android").build())
+        val callback = cancellation.get()
+        val timer = callback?.let { java.util.Timer(true) }
+        timer?.schedule(object : java.util.TimerTask() {
+            override fun run() { if (callback?.invoke() == true) call.cancel() }
+        }, 250L, 250L)
+        try {
+            call.execute().use { r ->
             if (r.code == 401 || r.code == 403) throw IOException("RetroAchievements refused the key (check Settings)")
             if (!r.isSuccessful) throw IOException("RetroAchievements: HTTP ${r.code}")
             return r.body!!.string()
         }
+        } finally { timer?.cancel() }
     }
 
     private fun parse(json: String): List<RaGame> {
@@ -119,16 +135,16 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
         val console = if (src.innerName != null) Console.byExt(src.innerName.substringAfterLast('.', "")) else Console.detect(f)
         if (console == null) return Result(f, null, Status.NOT_CHECKED, detail = "Console not recognised")
         if (console.isDisc || console.raId == 0) return Result(f, console, Status.NOT_CHECKED, detail = DISC_NOTE)
-        if (src.size > 64L * 1024 * 1024) return Result(f, console, Status.NOT_CHECKED, detail = "Too big")
+        if (src.size !in 1L..1073741824L) return Result(f, console, Status.NOT_CHECKED, detail = "Unknown or excessive size")
         val (stream, closer) = RomHash.open(src)
-        val data = try { stream.use { it.readBytes() } } finally { closer?.close() }
-        return match(f, console, raHash(console, data))
+        val hash = try { stream.use { cartridgeHash(console, it, src.size) } } finally { closer?.close() }
+        return match(f, console, hash)
     }
 
     /** PlayStation / PS2 / Saturn / Sega CD from a cue sheet, `.bin` or `.iso`; null when it's none of those (the cartridge checks then decide). */
     private fun checkDisc(f: File): Result? {
         val isCue = f.extension.equals("cue", true)
-        val track = DiscImage.trackOf(f) ?: return Result(f, null, Status.NOT_CHECKED, detail = "The cue sheet's track file (${CueSheet.files(f).firstOrNull() ?: "none listed"}) isn't next to it")
+        val track = DiscImage.trackOf(f) ?: return Result(f, null, Status.NOT_CHECKED, detail = "The cue sheet's track file (${CueSheet.listed(f).firstOrNull() ?: "none listed"}) isn't next to it")
         // A cue sheet can only be a disc, so say why it failed; a bare .bin/.iso may still be a cartridge, so those fall through.
         val disc = DiscImage.open(track) ?: return if (isCue) Result(f, null, Status.NOT_CHECKED, detail = "Can't read the disc image ${track.name} (too small, or not 2048/2352-byte sectors)") else null
         disc.use {
@@ -156,6 +172,75 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
     }
 
     companion object {
+        /** Bound memory independently of cartridge size. DS regions can appear in any order. */
+        internal fun cartridgeHash(console: Console, input: java.io.InputStream, size: Long): String {
+            val md = MessageDigest.getInstance("MD5")
+            val data = java.io.DataInputStream(input.buffered())
+            val buf = ByteArray(256 * 1024)
+            val header = ByteArray(minOf(512L, size).toInt())
+            data.readFully(header)
+            if (console == Console.NDS) {
+                if (header.size < 512) throw IOException("Not a DS ROM")
+                val temp = File.createTempFile("sorted-ds-", ".tmp")
+                try {
+                    java.io.RandomAccessFile(temp, "rw").use { file ->
+                        file.write(header)
+                        while (file.filePointer < size) {
+                            val n = minOf(size - file.filePointer, buf.size.toLong()).toInt()
+                            data.readFully(buf, 0, n)
+                            file.write(buf, 0, n)
+                        }
+                        md.update(header, 0, 0x160)
+                        fun region(offset: Int, length: Int) {
+                            if (offset < 0 || length < 0 || offset.toLong() + length > size) return
+                            file.seek(offset.toLong())
+                            var left = length
+                            while (left > 0) {
+                                val n = minOf(left, buf.size)
+                                file.readFully(buf, 0, n)
+                                md.update(buf, 0, n)
+                                left -= n
+                            }
+                        }
+                        for (p in listOf(0x20, 0x30)) region(RomTools.le32(header, p), RomTools.le32(header, p + 12))
+                        val icon = RomTools.le32(header, 0x68)
+                        if (icon > 0) region(icon, 0xA00)
+                    }
+                } finally { temp.delete() }
+            } else {
+                val smd = console == Console.MD && size > 512 && (size - 512) % 16384 == 0L &&
+                    header[8] == 0xaa.toByte() && header[9] == 0xbb.toByte()
+                val order = if (console == Console.N64) RomTools.n64Order(header) else null
+                if (!smd) {
+                    if (order != null) RomTools.normalize(header, header.size, order)
+                    val skip = when {
+                        console == Console.NES && startsWith(header, "NES\u001a") -> 16
+                        console == Console.FDS && startsWith(header, "FDS\u001a") -> 16
+                        console == Console.SNES && size % 8192 == 512L -> 512
+                        console == Console.PCE && size % 131072 == 512L -> 512
+                        console == Console.LYNX && startsWith(header, "LYNX\u0000") -> 64
+                        console == Console.A7800 && size > 128 && String(header, 1, 9, Charsets.ISO_8859_1) == "ATARI7800" -> 128
+                        else -> 0
+                    }
+                    md.update(header, skip, header.size - skip)
+                }
+                val decoded = if (smd) ByteArray(16384) else null
+                var left = size - header.size
+                while (left > 0) {
+                    val n = minOf(left, buf.size.toLong()).toInt()
+                    data.readFully(buf, 0, n)
+                    if (order != null) RomTools.normalize(buf, n, order)
+                    if (decoded != null) for (i in 0 until n step 16384) {
+                        RomTools.decodeBlock(buf, i, decoded, 0)
+                        md.update(decoded)
+                    } else md.update(buf, 0, n)
+                    left -= n
+                }
+            }
+            if (data.read() != -1) throw IOException("Incorrect cartridge size")
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
         private val DISC_IMAGES = setOf("cue", "bin", "iso", "img")
         private const val DISC_NOTE = "Only PlayStation, PS2, Saturn and Sega CD discs are checked"
 
@@ -188,7 +273,7 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
             part(0x20, 0x2C)
             part(0x30, 0x3C)
             val icon = RomTools.le32(rom, 0x68)
-            if (icon > 0 && icon + 0xA00 <= rom.size) md.update(rom, icon, 0xA00)
+            if (icon > 0 && icon.toLong() + 0xA00 <= rom.size) md.update(rom, icon, 0xA00)
             return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
         }
 

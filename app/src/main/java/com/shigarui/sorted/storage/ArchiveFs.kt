@@ -99,17 +99,17 @@ object ArchiveFs {
         return filterForDirectory(allEntries, internalPath)
     }
 
-    fun extractSingleToCache(archivePath: String, entryPath: String, cacheDir: File): File {
+    fun extractSingleToCache(archivePath: String, entryPath: String, cacheDir: File, limit: Long = Long.MAX_VALUE, check: () -> Unit = {}): File {
         val format = ArchiveFormat.detect(archivePath) ?: throw IOException("Unsupported archive format")
         val outDir = File(cacheDir, "archive_open").apply { mkdirs() }
         outDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.deleteRecursively() }
         val outFile = File(outDir, FilePaths.safeName(FilePaths.name(entryPath)))
         when (format) {
-            ArchiveFormat.ZIP -> extractZipEntry(archivePath, entryPath, outFile)
-            ArchiveFormat.RAR -> extractRarEntry(archivePath, entryPath, outFile)
-            ArchiveFormat.SEVEN_Z -> extract7zEntry(archivePath, entryPath, outFile)
+            ArchiveFormat.ZIP -> extractZipEntry(archivePath, entryPath, outFile, limit, check)
+            ArchiveFormat.RAR -> extractRarEntry(archivePath, entryPath, outFile, limit, check)
+            ArchiveFormat.SEVEN_Z -> extract7zEntry(archivePath, entryPath, outFile, limit, check)
             ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ ->
-                extractTarEntry(archivePath, entryPath, outFile, format)
+                extractTarEntry(archivePath, entryPath, outFile, format, limit, check)
         }
         return outFile
     }
@@ -164,7 +164,9 @@ object ArchiveFs {
                                     target.mkdirs()
                                 } else {
                                     target.parentFile?.mkdirs()
-                                    BufferedOutputStream(FileOutputStream(target)).use { zis.copyTo(it, 64 * 1024) }
+                    staged(target, conflict) { part ->
+                                        BufferedOutputStream(FileOutputStream(part)).use { zis.copyTo(it, 64 * 1024) }
+                    }
                                     done++
                                     onProgress?.invoke(done, total, target.name)
                                 }
@@ -175,16 +177,24 @@ object ArchiveFs {
                 }
             }
             else -> {
-                for (entryPath in entries) {
+                val candidates = when (format) {
+                    ArchiveFormat.RAR -> listRar(archivePath)
+                    ArchiveFormat.SEVEN_Z -> list7z(archivePath)
+                    else -> listTar(archivePath, format)
+                }
+                for (entry in candidates.filter { item -> !item.isDir && (item.path in wanted || wanted.any { item.path.startsWith("$it/") }) }) {
+                    val entryPath = entry.path
                     val outFile = File(dest, entryPath)
                     zipSlipGuard(outFile, canonicalDest)
                     resolveConflict(outFile, conflict)?.let { target ->
                         target.parentFile?.mkdirs()
-                        when (format) {
-                            ArchiveFormat.RAR -> extractRarEntry(archivePath, entryPath, target)
-                            ArchiveFormat.SEVEN_Z -> extract7zEntry(archivePath, entryPath, target)
-                            else -> extractTarEntry(archivePath, entryPath, target, format)
-                        }
+                    staged(target, conflict) { part ->
+                            when (format) {
+                                ArchiveFormat.RAR -> extractRarEntry(archivePath, entryPath, part)
+                                ArchiveFormat.SEVEN_Z -> extract7zEntry(archivePath, entryPath, part)
+                                else -> extractTarEntry(archivePath, entryPath, part, format)
+                            }
+                    }
                         done++
                         onProgress?.invoke(done, total, target.name)
                     }
@@ -273,13 +283,26 @@ object ArchiveFs {
         return entries
     }
 
-    private fun extractZipEntry(archivePath: String, entryPath: String, outFile: File) {
+    private fun limited(file: File, limit: Long, check: () -> Unit) = object : java.io.OutputStream() {
+        private val out = file.outputStream()
+        var remaining = limit
+        override fun write(b: Int) { check(); if (--remaining < 0) throw IOException("Document too large"); out.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            check()
+            remaining -= len
+            if (remaining < 0) throw IOException("Document too large")
+            out.write(b, off, len)
+        }
+        override fun close() = out.close()
+    }
+
+    private fun extractZipEntry(archivePath: String, entryPath: String, outFile: File, limit: Long = Long.MAX_VALUE, check: () -> Unit = {}) {
         ZipInputStream(BufferedInputStream(FileInputStream(archivePath))).use { zis ->
             while (true) {
                 val e = zis.nextEntry ?: throw IOException("Entry not found in archive: $entryPath")
                 if (e.name.trimEnd('/') == entryPath) {
                     outFile.parentFile?.mkdirs()
-                    BufferedOutputStream(FileOutputStream(outFile)).use { zis.copyTo(it, 64 * 1024) }
+                    BufferedOutputStream(limited(outFile, limit, check)).use { zis.copyTo(it, 64 * 1024) }
                     return
                 }
                 zis.closeEntry()
@@ -287,9 +310,23 @@ object ArchiveFs {
         }
     }
 
+    private inline fun staged(target: File, policy: ConflictPolicy, write: (File) -> Unit) {
+        val tmp = File.createTempFile(".sorted-extract-", ".tmp", target.parentFile)
+        try {
+            write(tmp)
+            commitEntry(tmp, target, policy)
+        } finally { tmp.delete() }
+    }
+
+    internal fun commitEntry(tmp: File, target: File, policy: ConflictPolicy) {
+        if (policy == ConflictPolicy.OVERWRITE)
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        else java.nio.file.Files.move(tmp.toPath(), target.toPath())
+    }
+
     // Use a sibling temporary file so cancelling a large entry cannot publish a partial file.
     private fun copyEntry(input: java.io.InputStream, target: File, buffer: ByteArray,
-                          cancelled: () -> Boolean, progress: (Int) -> Unit) {
+                          policy: ConflictPolicy, cancelled: () -> Boolean, progress: (Int) -> Unit) {
         val temp = File.createTempFile(".sorted-extract-", ".tmp", target.parentFile)
         try {
             temp.outputStream().use { out ->
@@ -302,7 +339,7 @@ object ArchiveFs {
                 }
             }
             if (cancelled()) throw java.util.concurrent.CancellationException("Extraction cancelled")
-            java.nio.file.Files.move(temp.toPath(), target.toPath())
+            commitEntry(temp, target, policy)
         } finally { temp.delete() }
     }
 
@@ -335,7 +372,7 @@ object ArchiveFs {
                     } else {
                         target.parentFile?.mkdirs()
                         onProgress?.invoke(done, totalFiles, target.name)
-                        copyEntry(zis, target, buffer, isCancelled) { n ->
+                        copyEntry(zis, target, buffer, conflict, isCancelled) { n ->
                             bytesDone += n
                             onBytes?.invoke(bytesDone, totalBytes)
                         }
@@ -382,8 +419,8 @@ object ArchiveFs {
         return entries
     }
 
-    private fun extractRarEntry(archivePath: String, entryPath: String, outFile: File) {
-        if (!nativeFailed) try { return NativeArchive.extractEntry(archivePath, entryPath, outFile) }
+    private fun extractRarEntry(archivePath: String, entryPath: String, outFile: File, limit: Long = Long.MAX_VALUE, check: () -> Unit = {}) {
+        if (limit == Long.MAX_VALUE && !nativeFailed) try { return NativeArchive.extractEntry(archivePath, entryPath, outFile) }
             catch (_: LinkageError) { nativeFailed = true }
         try {
             Archive(FileInputStream(archivePath)).use { archive ->
@@ -391,7 +428,7 @@ object ArchiveFs {
                     val name = fh.fileName.replace('\\', '/').trimEnd('/')
                     if (name == entryPath) {
                         outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { archive.extractFile(fh, it) }
+                        limited(outFile, limit, check).use { archive.extractFile(fh, it) }
                         return
                     }
                 }
@@ -433,7 +470,9 @@ object ArchiveFs {
                             target.mkdirs()
                         } else {
                             target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { archive.extractFile(fh, it) }
+                    staged(target, conflict) { part ->
+                                FileOutputStream(part).use { archive.extractFile(fh, it) }
+                    }
                             done++
                             onProgress?.invoke(done, totalFiles, target.name)
                         }
@@ -478,8 +517,8 @@ object ArchiveFs {
         return entries
     }
 
-    private fun extract7zEntry(archivePath: String, entryPath: String, outFile: File) {
-        if (!nativeFailed) try { return NativeArchive.extractEntry(archivePath, entryPath, outFile) }
+    private fun extract7zEntry(archivePath: String, entryPath: String, outFile: File, limit: Long = Long.MAX_VALUE, check: () -> Unit = {}) {
+        if (limit == Long.MAX_VALUE && !nativeFailed) try { return NativeArchive.extractEntry(archivePath, entryPath, outFile) }
             catch (_: LinkageError) { nativeFailed = true }
         try {
             SevenZFile.builder().setFile(File(archivePath)).get().use { szf ->
@@ -487,7 +526,7 @@ object ArchiveFs {
                 while (entry != null) {
                     if (entry.name.trimEnd('/') == entryPath) {
                         outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { fos ->
+                        limited(outFile, limit, check).use { fos ->
                             val buf = ByteArray(64 * 1024)
                             while (true) {
                                 val n = szf.read(buf)
@@ -535,14 +574,16 @@ object ArchiveFs {
                             target.mkdirs()
                         } else {
                             target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { fos ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    val n = szf.read(buf)
-                                    if (n <= 0) break
-                                    fos.write(buf, 0, n)
+                    staged(target, conflict) { part ->
+                                FileOutputStream(part).use { fos ->
+                                    val buf = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val n = szf.read(buf)
+                                        if (n <= 0) break
+                                        fos.write(buf, 0, n)
+                                    }
                                 }
-                            }
+                    }
                             done++
                             onProgress?.invoke(done, totalFiles, target.name)
                         }
@@ -592,13 +633,13 @@ object ArchiveFs {
         return entries
     }
 
-    private fun extractTarEntry(archivePath: String, entryPath: String, outFile: File, format: ArchiveFormat) {
+    private fun extractTarEntry(archivePath: String, entryPath: String, outFile: File, format: ArchiveFormat, limit: Long = Long.MAX_VALUE, check: () -> Unit = {}) {
         openTarInput(archivePath, format).use { tis ->
             var e: TarArchiveEntry? = tis.nextEntry
             while (e != null) {
                 if (e.name.trimEnd('/') == entryPath) {
                     outFile.parentFile?.mkdirs()
-                    FileOutputStream(outFile).use { fos -> tis.copyTo(fos, 64 * 1024) }
+                    limited(outFile, limit, check).use { fos -> tis.copyTo(fos, 64 * 1024) }
                     return
                 }
                 e = tis.nextEntry
@@ -628,13 +669,17 @@ object ArchiveFs {
             while (e != null) {
                 val out = File(dest, e.name)
                 zipSlipGuard(out, canonicalDest)
+                if (e.isDirectory && out.canonicalFile == dest.canonicalFile) {
+                    e = tis.nextEntry
+                    continue
+                }
                 resolveConflict(out, conflict)?.let { target ->
                     if (e.isDirectory) {
                         target.mkdirs()
                     } else {
                         target.parentFile?.mkdirs()
                         onProgress?.invoke(done, totalFiles, target.name)
-                        copyEntry(tis, target, buffer, isCancelled) { n ->
+                        copyEntry(tis, target, buffer, conflict, isCancelled) { n ->
                             bytesDone += n
                             onBytes?.invoke(bytesDone, totalBytes)
                         }
@@ -712,7 +757,8 @@ object ArchiveFs {
     }
 
     internal fun zipSlipGuard(out: File, canonicalDest: String) {
-        if (!out.canonicalPath.startsWith(canonicalDest)) {
+        if (".." in out.path.split(File.separatorChar)) throw IOException("Unsafe archive path")
+        if (out.canonicalPath != canonicalDest.trimEnd(File.separatorChar) && !out.canonicalPath.startsWith(canonicalDest)) {
             throw IOException("Blocked unsafe archive entry: ${out.name}")
         }
     }
@@ -721,7 +767,7 @@ object ArchiveFs {
         if (!target.exists()) return target
         return when (conflict) {
             ConflictPolicy.SKIP -> null
-            ConflictPolicy.OVERWRITE -> { target.delete(); target }
+            ConflictPolicy.OVERWRITE -> target
             ConflictPolicy.RENAME -> {
                 val parent = target.parentFile ?: return target
                 File(parent, FilePaths.nextAvailableName(target.name) { File(parent, it).exists() })

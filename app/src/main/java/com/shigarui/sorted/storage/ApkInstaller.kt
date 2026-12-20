@@ -89,7 +89,7 @@ object ApkInstaller {
         if (entry.storage == StorageType.LOCAL && !ShizukuBridge.isProtectedAndroidDir(entry.path)) {
             val f = File(entry.path)
             if (!f.exists()) throw IOException("Package file not found: ${entry.name}")
-            return@withContext f
+            if (!LocalStorage.needsStaging(ctx, entry)) return@withContext f
         }
 
         val dir = File(ctx.cacheDir, "install").apply { mkdirs() }
@@ -97,7 +97,8 @@ object ApkInstaller {
         dir.listFiles()?.forEach { old ->
             if (System.currentTimeMillis() - old.lastModified() > 24L * 60 * 60 * 1000) old.delete()
         }
-        val out = File(dir, FilePaths.safeName(entry.name))
+        val out = File.createTempFile("install-", ".part", dir)
+        try {
         val startNs = System.nanoTime()
         var lastEmitNs = 0L
 
@@ -125,7 +126,7 @@ object ApkInstaller {
                 val total = entry.size.coerceAtLeast(0L)
                 var done = 0L
                 emit(0L, total, force = true)
-                ShizukuBridge.openInputStream(entry.path).use { inp ->
+                (if (ShizukuBridge.isProtectedAndroidDir(entry.path)) ShizukuBridge.openInputStream(entry.path) else File(entry.path).inputStream()).use { inp ->
                     out.outputStream().use { o ->
                         LocalStorage.copyStreamWithProgress(inp, o) { delta ->
                             done += delta
@@ -180,7 +181,9 @@ object ApkInstaller {
                 emit(done, done, force = true)
             }
         }
-        out
+        if (entry.size > 0 && entry.size != out.length()) throw IOException("Incomplete package")
+        java.nio.file.Files.move(out.toPath(), File(dir, out.nameWithoutExtension + "." + File(entry.name).extension).toPath()).toFile()
+        } finally { out.delete() }
     }
 
     internal fun installSingleApk(ctx: Context, apkFile: File) {
@@ -189,7 +192,25 @@ object ApkInstaller {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        ctx.startActivity(intent)
+        prompt(ctx, intent)
+    }
+
+    internal fun prompt(ctx: Context, intent: Intent) {
+        val state = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(state)
+        if (state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND &&
+            runCatching { ctx.startActivity(intent) }.isSuccess) return
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) {
+            android.widget.Toast.makeText(ctx, "Open Sorted and retry installation", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val id = android.os.SystemClock.elapsedRealtime().toInt()
+        nm.createNotificationChannel(android.app.NotificationChannel("install", "Install confirmations", android.app.NotificationManager.IMPORTANCE_HIGH))
+        val pending = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        nm.notify(id, android.app.Notification.Builder(ctx, "install").setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Sorted · Finish installation").setContentText("Tap to review Android’s confirmation")
+            .setContentIntent(pending).setAutoCancel(true).build())
     }
 
     /** Installs all `.apk` splits contained inside a `.apks` or `.xapk` zip archive via [PackageInstaller]. */
@@ -198,6 +219,8 @@ object ApkInstaller {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         val sessionId = pi.createSession(params)
         var apkCount = 0
+        var expanded = 0L
+        val names = mutableSetOf<String>()
         try {
             pi.openSession(sessionId).use { session ->
                 ZipInputStream(BufferedInputStream(FileInputStream(bundleFile))).use { zis ->
@@ -205,7 +228,8 @@ object ApkInstaller {
                         val ze = zis.nextEntry ?: break
                         if (!ze.isDirectory && ze.name.lowercase(Locale.US).endsWith(".apk")) {
                             val splitName = FilePaths.safeName(FilePaths.name(ze.name))
-                            session.openWrite(splitName, 0, ze.size.takeIf { it > 0 } ?: -1L).use { out ->
+                        require(names.size < 128 && names.add(splitName.lowercase())) { "Too many or duplicate APK splits" }
+                        session.openWrite(splitName, 0, -1L).use { out ->
                                 val meter = ProgressMeter(onProgress, coroutineContext[kotlinx.coroutines.Job])
                                 val buffer = ByteArray(128 * 1024)
                                 var written = 0L
@@ -213,6 +237,8 @@ object ApkInstaller {
                                     ensureActive()
                                     val n = zis.read(buffer)
                                     if (n < 0) break
+                                expanded += n
+                                require(expanded <= 4L * 1024 * 1024 * 1024) { "Package exceeds 4 GiB" }
                                     out.write(buffer, 0, n)
                                     written += n
                                     meter.emit(0, 0, written, ze.size.coerceAtLeast(0), splitName, "Preparing splits")
@@ -246,6 +272,7 @@ object ApkInstaller {
 
 class ApkInstallReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != ApkInstaller.ACTION_INSTALL_RESULT) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         when (status) {
@@ -258,7 +285,7 @@ class ApkInstallReceiver : BroadcastReceiver() {
                 }
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ctx.startActivity(confirm)
+                    runCatching { ApkInstaller.prompt(ctx, confirm) }.onFailure { AppLog.w("Install", "Open Sorted and retry installation") }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {

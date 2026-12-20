@@ -94,6 +94,7 @@ data class ExtractJobRequest(
     val archivePath: String,
     val destDir: String,
     val conflict: ConflictPolicy = ConflictPolicy.RENAME,
+    val entries: List<String>? = null,
 ) : TransferJob
 
 data class ZipJobRequest(
@@ -398,7 +399,8 @@ object TransferManager {
             phase = "Opening archive…",
             touched = listOf(StorageType.LOCAL to FilePaths.parent(req.destDir), StorageType.LOCAL to req.destDir),
         ) { cb ->
-            val n = ArchiveFs.extractAll(
+            val n = if (req.entries != null) ArchiveFs.extractSelected(req.archivePath, req.entries, req.destDir, req.conflict, cb.onFiles)
+            else ArchiveFs.extractAll(
                 archivePath = req.archivePath,
                 destDir = req.destDir,
                 conflict = req.conflict,
@@ -478,11 +480,17 @@ class TransferService : Service() {
                 }
                 try {
                     var lastPingMs = 0L
+            var idleSince = android.os.SystemClock.elapsedRealtime()
                     while (TransferManager.hasWork() || TransferManager.keepAliveActive.value) {
                         if (TransferManager.hasWork()) {
                             TransferManager.drain()
+                    idleSince = android.os.SystemClock.elapsedRealtime()
                             lastPingMs = System.currentTimeMillis()
                         } else if (TransferManager.keepAliveActive.value) {
+                    if (android.os.SystemClock.elapsedRealtime() - idleSince > 30 * 60_000L) {
+                        TransferManager.stopKeepAlive(this@TransferService)
+                        break
+                    }
                             val now = System.currentTimeMillis()
                             if (now - lastPingMs >= HEARTBEAT_MS) {
                                 App.nas.ping()
@@ -533,6 +541,12 @@ class TransferService : Service() {
         releaseLocks()
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         stopSelf()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        TransferManager.queue.rows.value.forEach { TransferManager.queue.cancel(it.id) }
+        TransferManager.stopKeepAlive(this)
+        stopSelfSafely()
     }
 
     override fun onDestroy() {

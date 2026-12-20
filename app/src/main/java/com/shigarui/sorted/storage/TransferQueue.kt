@@ -27,6 +27,7 @@ internal data class QueueWork(
 internal class QueueTicket(val id: Long, private val owner: TransferQueue) {
     @Volatile var phase = QueuePhase.WAITING
     @Volatile var job: Job? = null
+    @Volatile var networkCall: okhttp3.Call? = null
     var gate: CountDownLatch? = null
 
     fun checkpoint() {
@@ -165,6 +166,7 @@ internal class TransferQueue(private val scope: CoroutineScope) {
             val t = entries[id]?.ticket ?: return
             if (selected == id) selected = null
             t.phase = QueuePhase.CANCELLING
+            t.networkCall?.cancel()
             if (t.job == null) entries.remove(id)
             t.gate?.countDown()
             schedule()

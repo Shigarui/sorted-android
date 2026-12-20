@@ -3,9 +3,7 @@ package com.shigarui.sorted.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.os.PowerManager
+
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,7 +57,7 @@ import com.shigarui.sorted.data.RulesMarkdownSync
 import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.data.SyncProvider
 import com.shigarui.sorted.rules.SortScheduler
-import com.shigarui.sorted.storage.ApkInstaller
+
 import com.shigarui.sorted.storage.NasLink
 import com.shigarui.sorted.storage.RemoteProtocol
 import com.shigarui.sorted.storage.TransferManager
@@ -114,11 +112,6 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
     var customDavPass by remember { mutableStateOf(prefs.customWebDavPassword) }
     var customDavPath by remember { mutableStateOf(prefs.customWebDavPath) }
 
-    val allFilesGranted = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true
-    val canInstallApps = ApkInstaller.canRequestInstalls(ctx)
-    val ignoringBattery = runCatching {
-        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-    }.getOrDefault(false)
 
     val safSyncPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -272,7 +265,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                     Column(Modifier.weight(1f)) {
                         Text("Keep NAS alive in background", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Runs a low-priority foreground notification + Wi-Fi lock + 25s heartbeat so locking your phone or switching apps won't drop WebDAV.",
+                            "Uses a Wi-Fi lock and heartbeat during background transfers. Turns off after 30 idle minutes or when Android ends the session.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

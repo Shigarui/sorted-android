@@ -73,8 +73,8 @@ internal object WatchChecks {
 
     suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
         withContext(Dispatchers.IO) {
+            val raw = AppFeeds.latest(WatchImport.source(id), channel)
             lock.withLock {
-                val raw = AppFeeds.latest(WatchImport.source(id), channel)
                 val filter = p.getString("filter:$id", null)
                 val result = if (filter.isNullOrBlank()) raw else raw.copy(files = raw.files.filter {
                     WatchImport.matches(it.name, filter) != p.getBoolean("invert:$id", false)

@@ -39,8 +39,11 @@ class LocalShellServer(
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile var boundPort: Int = port
         private set
-    private val pool: ExecutorService = Executors.newCachedThreadPool { r ->
-        Thread(r, "sorted-shell-worker").apply { isDaemon = true }
+    private val pool = java.util.concurrent.ThreadPoolExecutor(0, 8, 30, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue<Runnable>())
+    private fun dispatch(client: Socket) {
+        try { pool.execute { handleClient(client) } }
+        catch (_: java.util.concurrent.RejectedExecutionException) { client.close() }
     }
 
     fun startBlocking() {
@@ -57,7 +60,7 @@ class LocalShellServer(
                 } catch (_: IOException) {
                     break
                 }
-                pool.execute { handleClient(client) }
+                dispatch(client)
             }
         } finally {
             stop()
@@ -80,7 +83,7 @@ class LocalShellServer(
                     } catch (_: IOException) {
                         break
                     }
-                    pool.execute { handleClient(client) }
+                dispatch(client)
                 }
             } finally {
                 stop()
@@ -98,11 +101,12 @@ class LocalShellServer(
     private fun handleClient(socket: Socket) {
         try {
             socket.tcpNoDelay = true
-            socket.soTimeout = 60_000
+            socket.soTimeout = 3000
             val inp = DataInputStream(BufferedInputStream(socket.getInputStream(), 64 * 1024))
             val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 64 * 1024))
 
-            val clientToken = readFramedString(inp)
+            val clientToken = readFramedString(inp, 512)
+            socket.soTimeout = 60000
             if (!constantTimeEquals(clientToken, token)) {
                 out.writeByte(STATUS_ERR)
                 writeFramedString(out, "Unauthorized")
@@ -259,11 +263,11 @@ class LocalShellServer(
                     val path = readFramedString(inp)
                     val f = File(path)
                     f.parentFile?.mkdirs()
-                    socket.soTimeout = 0
-                    out.writeByte(STATUS_OK)
-                    out.flush()
+                    val tmp = File.createTempFile(".sorted-write-", ".tmp", f.parentFile)
                     try {
-                        f.outputStream().use { fos ->
+                        tmp.outputStream().use { fos ->
+                            out.writeByte(STATUS_OK)
+                            out.flush()
                             val buf = ByteArray(128 * 1024)
                             while (true) {
                                 val chunkLen = inp.readInt()
@@ -281,6 +285,7 @@ class LocalShellServer(
                             }
                             fos.flush()
                         }
+                        if (!tmp.renameTo(f)) throw IOException("Cannot commit write")
                         out.writeByte(STATUS_OK)
                         out.flush()
                     } catch (e: Exception) {
@@ -289,7 +294,7 @@ class LocalShellServer(
                             writeFramedString(out, e.message ?: "Write failed")
                             out.flush()
                         }
-                    }
+                    } finally { tmp.delete() }
                 }
                 else -> {
                     out.writeByte(STATUS_ERR)
@@ -456,9 +461,9 @@ class LocalShellServer(
             if (bytes.isNotEmpty()) out.write(bytes)
         }
 
-        internal fun readFramedString(inp: DataInputStream): String {
+        internal fun readFramedString(inp: DataInputStream, limit: Int = MAX_STRING_BYTES): String {
             val len = inp.readInt()
-            if (len < 0 || len > MAX_STRING_BYTES) throw IOException("Invalid frame length: $len")
+            if (len < 0 || len > limit) throw IOException("Invalid frame length: $len")
             if (len == 0) return ""
             val bytes = ByteArray(len)
             inp.readFully(bytes)
@@ -480,6 +485,17 @@ class LocalShellServer(
                 ?: return
             LocalShellServer(port = port, token = token, exitOnShutdown = true).startBlocking()
         }
+    }
+}
+
+internal abstract class ShellOutput : OutputStream() {
+    abstract fun abort()
+}
+
+internal inline fun <T> OutputStream.commitOnSuccess(write: (OutputStream) -> T): T = use {
+    try { write(it) } catch (e: Throwable) {
+        (it as? ShellOutput)?.abort()
+        throw e
     }
 }
 
@@ -699,7 +715,7 @@ class LocalShellClient(
     }
 
     fun openOutputStream(path: String): OutputStream {
-        val sock = openSocket(connectTimeoutMs = 2_000, readTimeoutMs = 0)
+        val sock = openSocket(connectTimeoutMs = 2_000, readTimeoutMs = 60000)
         try {
             val out = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 128 * 1024))
             val inp = DataInputStream(BufferedInputStream(sock.getInputStream(), 4 * 1024))
@@ -712,7 +728,8 @@ class LocalShellClient(
                 val msg = runCatching { LocalShellServer.readFramedString(inp) }.getOrDefault("Could not open $path for writing")
                 throw IOException(msg)
             }
-            return object : OutputStream() {
+            return object : ShellOutput() {
+                override fun abort() { closed = true; runCatching { sock.close() } }
                 private val single = ByteArray(1)
                 private var closed = false
 
@@ -723,19 +740,21 @@ class LocalShellClient(
 
                 override fun write(b: ByteArray, off: Int, len: Int) {
                     if (closed) throw IOException("Stream closed")
-                    var pos = off
-                    var left = len
-                    while (left > 0) {
-                        val chunk = minOf(left, 64 * 1024)
-                        out.writeInt(chunk)
-                        out.write(b, pos, chunk)
-                        pos += chunk
-                        left -= chunk
-                    }
+                    try {
+                        var pos = off
+                        var left = len
+                        while (left > 0) {
+                            val chunk = minOf(left, 64 * 1024)
+                            out.writeInt(chunk)
+                            out.write(b, pos, chunk)
+                            pos += chunk
+                            left -= chunk
+                        }
+                    } catch (e: Exception) { abort(); throw e }
                 }
 
                 override fun flush() {
-                    if (!closed) out.flush()
+                    if (!closed) try { out.flush() } catch (e: Exception) { abort(); throw e }
                 }
 
                 override fun close() {

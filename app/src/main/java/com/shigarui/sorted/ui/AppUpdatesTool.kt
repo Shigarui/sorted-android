@@ -185,8 +185,35 @@ internal fun AppUpdatesTool() {
     backups?.let { id -> BackupOptions(id) { backups = null; profileRefresh++ } }
     if (syncing) SyncPanel(repos.associateWith { channel(it) }, { merged ->
         val edit = prefs.edit()
+        // Migrate from a snapshot before publishing any preference changes. Both IDs can change at once.
+        val profiles = BeforeUpdate.prefs(ctx)
+        val profileEdit = profiles.edit()
+        val changed = repos.filter { merged[it] != channel(it) }.associateWith { channel(it) }
+        for (id in changed.keys) {
+            profileEdit.remove("data:$id").remove("paths:$id").remove("last:$id")
+            edit.remove("filter:$id").remove("invert:$id").remove("pin:$id").remove("skip:$id")
+                .remove("importPkg:$id").remove("pinnedPackage:$id").remove("channel:$id")
+            AppUpdates.forgetTrust(ctx, id)
+            WatchChecks.forget(prefs, id)
+            channels.remove(id)
+            results.remove(id)
+            errors.remove(id)
+            seen.remove(id)
+        }
+        for ((id, oldChannel) in changed) {
+            val moved = merged.entries.firstOrNull { (key, ch) ->
+                WatchImport.source(key) == WatchImport.source(id) && ch == oldChannel
+            }?.key ?: continue
+            profileEdit.putBoolean("data:$moved", profiles.getBoolean("data:$id", false))
+            profileEdit.putStringSet("paths:$moved", profiles.getStringSet("paths:$id", emptySet())?.toSet())
+            profileEdit.putString("last:$moved", profiles.getString("last:$id", null))
+            for (key in listOf("filter", "pin", "skip", "importPkg", "pinnedPackage"))
+                edit.putString("$key:$moved", prefs.getString("$key:$id", null))
+            edit.putBoolean("invert:$moved", prefs.getBoolean("invert:$id", false))
+        }
+        profileEdit.apply()
         for ((id, next) in merged) {
-            if (id !in repos || channel(id) != next) {
+            if (id !in repos || id in changed || channel(id) != next) {
                 WatchChecks.forget(prefs, id)
                 channels[id] = next
                 edit.putString("channel:$id", next.name)
@@ -201,7 +228,7 @@ internal fun AppUpdatesTool() {
         readyOnly = false
         message = "Synced ${merged.size} apps. Check all to refresh releases."
     }) { syncing = false }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             FlowRow {
@@ -354,11 +381,12 @@ internal fun AppUpdatesTool() {
                             .remove("importPkg:$id").remove("codeKey:$id").apply()
                         WatchChecks.forget(prefs, id)
                         channels.remove(id)
-                        AppUpdates.clear(id)
+                        BeforeUpdate.prefs(ctx).edit().remove("data:$id").remove("paths:$id").remove("last:$id").apply()
+                        AppUpdates.forgetTrust(ctx, id)
                         errors.remove(id)
                         results.remove(id)
                         seen.remove(id)
-                    }) { Text("Stop tracking", color = Pal.Coral) }
+                    }) { Text("Stop tracking and forget signer", color = Pal.Coral) }
                 }
                 if (pin != null) Text("Pinned · $pin", color = Pal.Gold)
                 if (skipped) Text("Skipped this release", color = Pal.Silver)
@@ -396,6 +424,20 @@ internal fun AppUpdatesTool() {
                     }) { Text("Clear imported APK filter · $pattern") }
                 }
                 if (ready != null && pending == null) {
+                    if (!locked && AppUpdates.reason(ctx, id, ready.identity, current) != null) {
+                        var reset by remember(id) { mutableStateOf(false) }
+                        TextButton(onClick = { reset = true }) { Text("Reset trusted package and signer…") }
+                        if (reset) AlertDialog(onDismissRequest = { reset = false },
+                            title = { Text("Forget this app’s identity?") },
+                            text = { Text("Verify the next APK against its publisher. Installed signatures and built-in package checks still apply.") },
+                            confirmButton = { TextButton(onClick = {
+                                reset = false
+                                AppUpdates.forgetTrust(ctx, id)
+                                prefs.edit().remove("importPkg:$id").apply()
+                                refresh++
+                            }) { Text("Forget and review again") } },
+                            dismissButton = { TextButton(onClick = { reset = false }) { Text("Cancel") } })
+                    }
                     InstallReview(id, ready, current, backupOn, pin != null || skip == ready.releaseKey,
                         AppUpdates.reason(ctx, id, ready.identity, current))
                 }
@@ -479,7 +521,7 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
                         notice = "Allow installs for Sorted, then return here and try again."
                         ApkInstaller.openInstallPermissionSettings(ctx)
                     } else {
-                        if (backupOn) {
+                        if (backupOn && current != null) {
                             notice = "Backing up and checking ZIPs… Keep this screen open."
                             try {
                                 withContext(Dispatchers.IO) { BeforeUpdate.run(ctx, id, candidate.pkg) }

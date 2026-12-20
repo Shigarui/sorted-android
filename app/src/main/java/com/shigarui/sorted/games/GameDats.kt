@@ -55,6 +55,7 @@ class GameDats(private val dir: File) {
     }
 
     /** Returns the console's list, downloading it if missing (or stale and [refresh]). Blocking; call off the main thread. */
+    @Synchronized
     fun get(console: Console, refresh: Boolean = false): DatIndex? {
         val name = console.listName ?: return null
         val f = fileFor(console)
@@ -66,7 +67,8 @@ class GameDats(private val dir: File) {
             }
             loaded.remove(name)
         }
-        return loaded.getOrPut(name) { parse(name, f.readText()) }
+        if (loaded.size >= 3 && !loaded.containsKey(name)) loaded.keys.firstOrNull()?.let { loaded.remove(it) }
+        return loaded.getOrPut(name) { f.bufferedReader().useLines { parseLines(name, it) } }
     }
 
     private fun download(console: Console, f: File) {
@@ -76,9 +78,9 @@ class GameDats(private val dir: File) {
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             val tmp = File(f.path + ".tmp")
             resp.body!!.byteStream().use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
-            val text = tmp.readText()
+            val text = tmp.bufferedReader().use { it.readLine().orEmpty() }
             if (!text.trimStart().startsWith("clrmamepro")) { tmp.delete(); throw IOException("Unexpected file") }
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         }
         AppLog.i("GameDats", "Downloaded ${console.listName} (${f.length() / 1024} KB)")
     }
@@ -93,12 +95,13 @@ class GameDats(private val dir: File) {
         private val ROM_FIELD = Regex("(name|size|crc|md5|sha1|serial)\\s+(\"[^\"]*\"|\\S+)")
 
         /** Parses a clrmamepro-format list (the subset libretro-database uses). */
-        fun parse(listName: String, text: String): DatIndex {
+        fun parse(listName: String, text: String): DatIndex = parseLines(listName, text.lineSequence())
+        private fun parseLines(listName: String, lines: Sequence<String>): DatIndex {
             val roms = ArrayList<DatRom>()
             var version = ""
             var inGame = false
             var gName = ""; var region = ""; var serial = ""
-            for (raw in text.lineSequence()) {
+            for (raw in lines) {
                 val line = raw.trim()
                 if (!inGame) {
                     if (GAME_START.containsMatchIn(line)) { inGame = true; gName = ""; region = ""; serial = "" }

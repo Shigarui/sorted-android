@@ -164,7 +164,26 @@ internal fun ByteArray.be32(at: Int = 0): Int =
 object CueSheet {
     private val FILE_LINE = Regex("^\\s*FILE\\s+\"?(.+?)\"?\\s+(BINARY|MOTOROLA|WAVE|MP3|AIFF)\\s*$", RegexOption.IGNORE_CASE)
 
-    fun files(cue: File): List<String> = runCatching { files(cue.readText()) }.getOrDefault(emptyList())
+    fun listed(cue: File): List<String> = runCatching {
+        require(cue.length() <= 1048576 && !java.nio.file.Files.isSymbolicLink(cue.toPath()))
+        files(cue.readText())
+    }.getOrDefault(emptyList())
+
+    fun resolveTrack(dir: File?, name: String): File? {
+        if (dir == null || name.any { it in "/\\:\"\u0000" }) return null
+        val file = File(dir, name)
+        if (file.extension.lowercase() !in setOf("bin","iso","img","wav","wave","mp3","aiff","flac","raw","ogg")) return null
+        return file.takeIf { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) && it.canonicalFile.parentFile == dir.canonicalFile }
+    }
+
+    fun files(cue: File): List<String> = runCatching {
+        require(cue.length() <= 1048576 && !java.nio.file.Files.isSymbolicLink(cue.toPath()))
+        val text = cue.readText()
+        files(text).also { names ->
+            require(names.size == text.lineSequence().count { it.trimStart().startsWith("FILE", true) })
+            require(names.all { resolveTrack(cue.parentFile, it) != null })
+        }
+    }.getOrDefault(emptyList())
 
     fun files(text: String): List<String> = text.lineSequence().mapNotNull { FILE_LINE.find(it)?.groupValues?.get(1) }.toList()
 
@@ -173,6 +192,6 @@ object CueSheet {
         val m = FILE_LINE.find(line) ?: return@joinToString line
         val old = m.groupValues[1]
         val new = renames[old] ?: return@joinToString line
-        line.replace(old, new)
+        line.takeWhile { it.isWhitespace() } + "FILE \"$new\" " + m.groupValues[2]
     }
 }

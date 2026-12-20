@@ -27,7 +27,7 @@ object RomTools {
         return data
     }
 
-    private fun normalize(data: ByteArray, size: Int, order: N64Order) {
+    internal fun normalize(data: ByteArray, size: Int, order: N64Order) {
         when (order) {
             N64Order.V64 -> { var i = 0; while (i + 1 < size) { val t = data[i]; data[i] = data[i + 1]; data[i + 1] = t; i += 2 } }
             N64Order.N64 -> {
@@ -58,7 +58,7 @@ object RomTools {
         return out
     }
 
-    private fun decodeBlock(data: ByteArray, src: Int, out: ByteArray, dst: Int) {
+    internal fun decodeBlock(data: ByteArray, src: Int, out: ByteArray, dst: Int) {
         for (i in 0 until 8192) {
             out[dst + i * 2 + 1] = data[src + i]
             out[dst + i * 2] = data[src + 8192 + i]
@@ -171,8 +171,9 @@ object RomTools {
                 }
                 Fix.N64_TO_Z64 -> originalSize
             }
-            if (reviewed != null) {
-                if (reviewed.original != originalSize || reviewed.modified != modified || reviewed.trimmed != length)
+            if (fix == Fix.TRIM_NDS) {
+                val checked = previewTrim(f) ?: throw IOException("Unsafe DS trim")
+                if ((reviewed != null && reviewed != checked) || checked.original != originalSize || checked.modified != modified || checked.trimmed != length)
                     throw IOException("File changed since the scan")
                 src.checkPadding(length, checkRunning)
             }
@@ -384,7 +385,7 @@ object RomTools {
             Console.N64 -> Console.readAt(f, 0, 4)?.let { if (n64Order(it).let { o -> o == N64Order.V64 || o == N64Order.N64 }) out += Fix.N64_TO_Z64 }
             Console.MD -> Console.readAt(f, 0, 16)?.let { h -> if (f.length() > 512 && (f.length() - 512) % 16384 == 0L && (h[8].toInt() and 0xFF) == 0xAA && (h[9].toInt() and 0xFF) == 0xBB) out += Fix.SMD_TO_MD }
             Console.SNES, Console.PCE -> if (hasCopierHeader(f.length())) out += Fix.STRIP_COPIER
-            Console.NDS -> runCatching { Console.readAt(f, 0x80, 4)?.let { val used = le32(it, 0); if (used in 0x200 until f.length() - 0x200) out += Fix.TRIM_NDS } }
+            Console.NDS -> if (previewTrim(f) != null) out += Fix.TRIM_NDS
             else -> {}
         }
         return out

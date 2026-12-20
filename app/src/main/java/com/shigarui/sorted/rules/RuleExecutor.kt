@@ -53,6 +53,9 @@ interface ExecutionSink {
     suspend fun getRules(): List<SortRuleEntity>
     suspend fun getFolderConfigs(): List<FolderSortConfigEntity>
     suspend fun logAudit(entry: AuditLogEntity)
+    suspend fun logBatch(entries: List<AuditLogEntity>) { entries.forEach { logAudit(it) } }
+    suspend fun receipt(rule: String, path: String): com.shigarui.sorted.data.CopyReceipt? = null
+    suspend fun recordCopy(entry: com.shigarui.sorted.data.CopyReceipt) {}
     suspend fun recordRuleRun(ruleId: String, movedDelta: Int)
     suspend fun enqueueFailure(item: FailedTransferEntity)
     suspend fun getPendingFailures(): List<FailedTransferEntity>
@@ -77,7 +80,35 @@ class RuleExecutor(
     private fun waitsForDrive(r: SortRuleEntity): Boolean =
         driveGone(r.srcStorage, r.sourcePath) || (r.ruleAction.needsDestination && driveGone(r.dstStorage, r.destPath))
 
-    suspend fun runAll(
+    private val execution = kotlinx.coroutines.sync.Mutex()
+    private val recent = linkedMapOf<String, Long>()
+    private var pending = emptyList<FailedTransferEntity>()
+    private val audits = mutableListOf<AuditLogEntity>()
+    private suspend fun log(entry: AuditLogEntity) {
+        audits += entry
+        if (audits.size >= 40) flush()
+    }
+    private suspend fun flush() {
+        if (audits.isEmpty()) return
+        val batch = audits.toList()
+        audits.clear()
+        sink.logBatch(batch)
+    }
+    private suspend fun <T> serialized(block: suspend () -> T): T {
+        execution.lock()
+        try {
+            pending = sink.getPendingFailures()
+            return block()
+        } finally {
+            try { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { flush() } }
+            finally { execution.unlock() }
+        }
+    }
+    suspend fun runAll(triggerFilter: Set<TriggerMode>? = null, onlyFolderKey: String? = null,
+        onlyRuleId: String? = null, dryRun: Boolean = false): ExecutionSummary =
+        serialized { runLocked(triggerFilter, onlyFolderKey, onlyRuleId, dryRun) }
+
+    private suspend fun runLocked(
         triggerFilter: Set<TriggerMode>? = null,
         onlyFolderKey: String? = null,
         onlyRuleId: String? = null,
@@ -85,6 +116,14 @@ class RuleExecutor(
     ): ExecutionSummary {
         val allRules = sink.getRules()
         val folderConfigs = sink.getFolderConfigs().associateBy { it.folderKey }
+        if (!dryRun) {
+            val active = allRules.filter { it.enabled }.associateBy { it.id }
+            pending.filter { it.ruleId !in active }.forEach { sink.resolveFailure(it.id) }
+            val valid = pending.filter { it.ruleId in active }
+            val unique = valid.sortedByDescending { it.lastAttemptAt }.distinctBy { it.ruleId to it.sourcePath }
+            (valid - unique.toSet()).forEach { sink.resolveFailure(it.id) }
+            pending = unique
+        }
 
         val candidates = allRules
             .filter { r ->
@@ -133,22 +172,40 @@ class RuleExecutor(
             val entries = try {
                 backend.list(srcType, srcPath, includeSub)
             } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                 AppLog.w("Rules", "Could not list $srcType:$srcPath: ${e.message}")
                 continue
             }
 
+            if (!dryRun && srcType != StorageType.SAF) {
+                val listed = entries.mapTo(hashSetOf()) { it.path }
+                pending.filter { it.sourceType == srcType.name && FilePaths.parent(it.sourcePath) == srcPath &&
+                    it.sourcePath !in listed && scopedRules.any { candidate -> candidate.rule.id == it.ruleId }
+                }.forEach { sink.resolveFailure(it.id) }
+            }
+            val companions = if (srcType == StorageType.LOCAL && scopedRules.any { it.rule.ruleAction == RuleAction.SORT_GAMES }) {
+                entries.filter { it.ext.equals("cue", true) }.flatMap { com.shigarui.sorted.games.GameSort.companions(it) }
+                    .mapTo(hashSetOf()) { it.path }
+            } else emptySet()
             for (file in entries) {
+                if (file.path in companions || (srcType == StorageType.LOCAL && file.ext.equals("srm", true) && scopedRules.any { it.rule.ruleAction == RuleAction.SORT_GAMES })) continue
+                if (triggerFilter != null && !dryRun && (recent[file.path] ?: 0L) > System.currentTimeMillis()) continue
                 if (file.isDir || isHeldBack(file.path)) continue
                 val uniqueKey = "${file.storage.name}:${file.path}"
                 if (!seenFilePaths.add(uniqueKey)) continue
                 scanned++
 
                 val winningRule = RuleMatcher.firstPreparedMatch(file, scopedRules, nowMs) ?: continue
+                if (!dryRun && triggerFilter != null) {
+                    val failure = pending.firstOrNull { it.ruleId == winningRule.id && it.sourcePath == file.path }
+                    if (failure != null && (failure.retryCount >= 8 ||
+                        nowMs - failure.lastAttemptAt < (60000L shl failure.retryCount.coerceIn(0, 7)))) continue
+                }
                 matched++
                 planned += PlannedAction(winningRule, file, winningRule.destPath)
 
                 if (dryRun) {
-                    sink.logAudit(
+                    log(
                         AuditLogEntity(
                             ruleId = winningRule.id,
                             ruleName = winningRule.name,
@@ -210,11 +267,19 @@ class RuleExecutor(
     }
 
     /** Evaluates a single newly landed file (called by [InstantFolderWatcher]). */
-    suspend fun handleLandedFile(file: FileEntry): AuditStatus? {
+    suspend fun handleLandedFile(file: FileEntry, enabled: () -> Boolean = { true }): AuditStatus? =
+        serialized { if (enabled()) landed(file) else null }
+    private suspend fun landed(file: FileEntry): AuditStatus? {
+        recent.entries.removeAll { it.value < System.currentTimeMillis() }
+        if (file.path in recent.keys) return null
         if (file.isDir || RuleMatcher.isTemporaryDownload(file.name) || isHeldBack(file.path)) return null
         val rules = sink.getRules().filter { it.enabled && it.trigger == TriggerMode.INSTANT && !waitsForDrive(it) }
         val configs = sink.getFolderConfigs().associateBy { it.folderKey }
+        if (file.storage == StorageType.LOCAL && rules.any { it.ruleAction == RuleAction.SORT_GAMES &&
+                it.sourcePath.trimEnd('/') == FilePaths.parent(file.path) } &&
+            (file.ext.equals("srm", true) || com.shigarui.sorted.games.GameSort.isTrackOfCue(java.io.File(file.path)))) return null
         val match = RuleMatcher.findFirstMatch(file, rules, configs) ?: return null
+        if (configs[match.folderKey()]?.watchInstant == false) return null
         val status = executeSingle(match, file)
         if (status in COUNTED) {
             sink.recordRuleRun(match.id, 1)
@@ -254,7 +319,7 @@ class RuleExecutor(
 
     private suspend fun executeDelete(rule: SortRuleEntity, file: FileEntry): AuditStatus = try {
         val trashPath = backend.deleteEntry(file)
-        sink.logAudit(
+        log(
             audit(rule, file, AuditStatus.DELETED, trashPath.orEmpty(), if (trashPath != null) "Moved to trash" else "Deleted")
         )
         AuditStatus.DELETED
@@ -263,7 +328,7 @@ class RuleExecutor(
         // Not queued for retry: the item is still there, so the next pass tries again.
         val msg = e.message ?: e.javaClass.simpleName
         AppLog.e("Rules", "Delete rule '${rule.name}' failed on ${file.name}: $msg", e)
-        sink.logAudit(audit(rule, file, AuditStatus.FAILED, "", msg))
+        log(audit(rule, file, AuditStatus.FAILED, "", msg))
         AuditStatus.FAILED
     }
 
@@ -271,22 +336,23 @@ class RuleExecutor(
         val overwrite = rule.conflict == ConflictPolicy.OVERWRITE
         when (val outcome = backend.extractArchive(file, rule.destPath, overwrite)) {
             is TransferOutcome.Skipped -> {
-                sink.logAudit(audit(rule, file, AuditStatus.SKIPPED, rule.destPath, outcome.reason))
+                log(audit(rule, file, AuditStatus.SKIPPED, rule.destPath, outcome.reason))
                 AuditStatus.SKIPPED
             }
             is TransferOutcome.Completed -> {
-                var detail = "Extracted ${outcome.itemCount} file(s)"
+                var detail = (if (outcome.newFolder) "New folder · " else "") + "Extracted ${outcome.itemCount} file(s)"
                 if (rule.deleteAfterExtract) {
                     detail += try {
                         backend.deleteEntry(file)
                         deleteOtherRarVolumes(file)
                         ", archive deleted"
                     } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
                         AppLog.w("Rules", "Extracted ${file.name} but could not delete it: ${e.message}")
                         ", could not delete archive: ${e.message}"
                     }
                 }
-                sink.logAudit(audit(rule, file, AuditStatus.EXTRACTED, outcome.destPath, detail))
+                log(audit(rule, file, AuditStatus.EXTRACTED, outcome.destPath, detail))
                 AuditStatus.EXTRACTED
             }
         }
@@ -294,7 +360,7 @@ class RuleExecutor(
         if (e is kotlinx.coroutines.CancellationException) throw e
         val msg = e.message ?: e.javaClass.simpleName
         AppLog.e("Rules", "Extract rule '${rule.name}' failed on ${file.name}: $msg", e)
-        sink.logAudit(audit(rule, file, AuditStatus.FAILED, rule.destPath, msg))
+        log(audit(rule, file, AuditStatus.FAILED, rule.destPath, msg))
         AuditStatus.FAILED
     }
 
@@ -309,20 +375,37 @@ class RuleExecutor(
     /** Moves a game into `dest/<console folder>`, with the track files of a cue sheet and any matching `.srm` save. */
     private suspend fun executeSortGame(rule: SortRuleEntity, file: FileEntry): AuditStatus {
         val console = com.shigarui.sorted.games.GameSort.consoleFor(file)
-            ?: return AuditStatus.SKIPPED.also { sink.logAudit(audit(rule, file, AuditStatus.SKIPPED, "", "Not a game Sorted recognises")) }
+            ?: return AuditStatus.SKIPPED.also { log(audit(rule, file, AuditStatus.SKIPPED, "", "Not a game Sorted recognises")) }
         val destDir = com.shigarui.sorted.games.GameSort.destFolder(rule.destPath, console)
         val companions = com.shigarui.sorted.games.GameSort.companions(file) + com.shigarui.sorted.games.GameSort.saves(file)
-        val status = executeTransfer(rule.copy(destPath = destDir, action = RuleAction.MOVE.name, destLabel = console.label), file)
+        if (file.ext.equals("cue", true) && companions.none { !it.ext.equals("srm", true) }) return AuditStatus.SKIPPED
+        if (companions.isNotEmpty() && rule.dstStorage == StorageType.LOCAL &&
+            companions.any { java.io.File(destDir, it.name).exists() }) {
+            log(audit(rule, file, AuditStatus.SKIPPED, destDir, "A disc track or save already exists"))
+            return AuditStatus.SKIPPED
+        }
+        val move = rule.copy(destPath = destDir, action = RuleAction.MOVE.name, destLabel = console.label)
+        val status = executeTransfer(move, file, sortGame = true)
         if (status == AuditStatus.MOVED) {
             for (t in companions) {
-                runCatching { backend.transferFile(t.storage, t.path, rule.dstStorage, destDir, RuleAction.MOVE, rule.conflict) }
-                    .onFailure { AppLog.w("Rules", "Moved ${file.name} but not ${t.name}: ${it.message}") }
+                if (executeTransfer(move.copy(conflictPolicy = ConflictPolicy.SKIP.name), t) != AuditStatus.MOVED)
+                    return AuditStatus.FAILED
             }
         }
         return status
     }
 
-    private suspend fun executeTransfer(rule: SortRuleEntity, file: FileEntry): AuditStatus {
+    private suspend fun executeTransfer(rule: SortRuleEntity, file: FileEntry, sortGame: Boolean = false): AuditStatus {
+        val copy = rule.ruleAction == RuleAction.COPY
+        val stamp = listOf(rule.sourceType, file.size, file.modifiedMs, rule.destType, rule.destPath, rule.conflict).joinToString("|")
+        if (copy && (file.modifiedMs > 0 || rule.conflict == ConflictPolicy.RENAME)) {
+            val last = sink.receipt(rule.id, file.path)
+            if (last?.fingerprint == stamp && (rule.dstStorage != StorageType.LOCAL || java.io.File(last.destination).exists()))
+                return AuditStatus.SKIPPED
+        }
+        val failures = pending.filter { it.ruleId == rule.id && it.sourcePath == file.path }
+        val prior = failures.firstOrNull()
+        failures.drop(1).forEach { sink.resolveFailure(it.id) }
         return try {
             val outcome = backend.transferFile(
                 srcType = file.storage,
@@ -330,12 +413,16 @@ class RuleExecutor(
                 destType = rule.dstStorage,
                 destDirPath = rule.destPath,
                 action = rule.ruleAction,
-                conflict = rule.conflict,
+                conflict = if (copy && file.modifiedMs <= 0 && rule.conflict == ConflictPolicy.RENAME) ConflictPolicy.SKIP else rule.conflict,
             )
+            prior?.let { sink.resolveFailure(it.id) }
             when (outcome) {
                 is TransferOutcome.Completed -> {
+                    if (copy) sink.recordCopy(com.shigarui.sorted.data.CopyReceipt(rule.id, file.path, stamp, outcome.destPath))
+                    recent[outcome.destPath] = System.currentTimeMillis() + 15000
+                    if (recent.size > 4096) recent.remove(recent.keys.first())
                     val status = if (rule.ruleAction == RuleAction.MOVE) AuditStatus.MOVED else AuditStatus.COPIED
-                    sink.logAudit(
+                    log(
                         AuditLogEntity(
                             ruleId = rule.id,
                             ruleName = rule.name,
@@ -352,7 +439,7 @@ class RuleExecutor(
                     status
                 }
                 is TransferOutcome.Skipped -> {
-                    sink.logAudit(
+                    log(
                         AuditLogEntity(
                             ruleId = rule.id,
                             ruleName = rule.name,
@@ -369,9 +456,10 @@ class RuleExecutor(
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val msg = e.message ?: e.javaClass.simpleName
             AppLog.e("Rules", "Rule '${rule.name}' failed on ${file.name}: $msg", e)
-            sink.logAudit(
+            log(
                 AuditLogEntity(
                     ruleId = rule.id,
                     ruleName = rule.name,
@@ -386,6 +474,7 @@ class RuleExecutor(
             )
             sink.enqueueFailure(
                 FailedTransferEntity(
+                    id = prior?.id ?: java.util.UUID.randomUUID().toString(),
                     ruleId = rule.id,
                     ruleName = rule.name,
                     sourceType = file.storage.name,
@@ -394,10 +483,10 @@ class RuleExecutor(
                     destPath = rule.destPath,
                     fileName = file.name,
                     fileSize = file.size,
-                    action = rule.action,
+                    action = if (sortGame) RuleAction.SORT_GAMES.name else rule.action,
                     conflictPolicy = rule.conflictPolicy,
                     errorMessage = msg,
-                    retryCount = 0,
+                    retryCount = prior?.retryCount?.coerceIn(0, 7)?.plus(1) ?: 0,
                     status = QueueStatus.QUEUED.name,
                 )
             )
@@ -422,8 +511,26 @@ class RuleExecutor(
         return ok to stillFailed
     }
 
-    suspend fun retryOne(item: FailedTransferEntity): Boolean {
+    suspend fun retryOne(item: FailedTransferEntity): Boolean = serialized { retryLocked(item) }
+    private suspend fun retryLocked(item: FailedTransferEntity): Boolean {
+        if (pending.none { it.id == item.id } || isHeldBack(item.sourcePath)) return false
+        val rule = sink.getRules().firstOrNull { it.id == item.ruleId && it.enabled } ?: return false
+        if (rule.sourceType != item.sourceType || rule.destType != item.destType ||
+            (rule.ruleAction != RuleAction.SORT_GAMES && (rule.action != item.action || rule.destPath != item.destPath))) {
+            sink.resolveFailure(item.id)
+            return false
+        }
+        if (waitsForDrive(rule)) return false
+        if (sink.getFolderConfigs().any { it.folderKey == rule.folderKey() && !it.autoSortEnabled }) return false
         val retryAction = RuleAction.parse(item.action)
+        if (retryAction == RuleAction.SORT_GAMES) {
+            if (item.sourceType != StorageType.LOCAL.name) return false
+            if (rule.ruleAction != retryAction) return false
+            val game = java.io.File(item.sourcePath)
+            if (!game.isFile) return false
+            return executeSortGame(rule, FileEntry(StorageType.LOCAL, game.absolutePath, game.name, false,
+                game.length(), game.lastModified())) == AuditStatus.MOVED
+        }
         if (retryAction != RuleAction.MOVE && retryAction != RuleAction.COPY) {
             sink.resolveFailure(item.id) // delete/extract rules re-run on the next pass instead
             return true
@@ -435,7 +542,8 @@ class RuleExecutor(
                 destType = StorageType.parse(item.destType),
                 destDirPath = item.destPath,
                 action = RuleAction.parse(item.action),
-                conflict = ConflictPolicy.parse(item.conflictPolicy),
+                conflict = if (retryAction == RuleAction.COPY && ConflictPolicy.parse(item.conflictPolicy) == ConflictPolicy.RENAME)
+                    ConflictPolicy.SKIP else ConflictPolicy.parse(item.conflictPolicy),
             )
             sink.resolveFailure(item.id)
             val status = when (outcome) {
@@ -443,7 +551,7 @@ class RuleExecutor(
                 is TransferOutcome.Completed -> if (RuleAction.parse(item.action) == RuleAction.MOVE) AuditStatus.MOVED else AuditStatus.COPIED
             }
             val dest = (outcome as? TransferOutcome.Completed)?.destPath ?: item.destPath
-            sink.logAudit(
+            log(
                 AuditLogEntity(
                     ruleId = item.ruleId,
                     ruleName = item.ruleName,
@@ -461,10 +569,11 @@ class RuleExecutor(
             }
             true
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val msg = e.message ?: e.javaClass.simpleName
             sink.enqueueFailure(
                 item.copy(
-                    retryCount = item.retryCount + 1,
+                    retryCount = item.retryCount.coerceIn(0, 7) + 1,
                     lastAttemptAt = System.currentTimeMillis(),
                     errorMessage = msg,
                     status = QueueStatus.QUEUED.name,

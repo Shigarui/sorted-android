@@ -83,7 +83,7 @@ object OAuthUrls {
 data class AccessToken(val value: String, val expiresAtMs: Long)
 
 /** Caches an access token and refreshes it shortly before it expires, or after a 401. */
-class TokenSource(private val fetch: suspend () -> AccessToken) {
+class TokenSource(private val rejected: suspend (String) -> Unit = {}, private val fetch: suspend () -> AccessToken) {
     private val lock = Mutex()
     @Volatile private var current: AccessToken? = null
 
@@ -93,8 +93,11 @@ class TokenSource(private val fetch: suspend () -> AccessToken) {
         fetch().also { current = it }.value
     }
 
-    fun invalidate() {
+    suspend fun invalidate(value: String? = null) = lock.withLock {
+        if (value != null && current?.value != value) return@withLock
+        val old = current
         current = null
+        if (old != null) rejected(old.value)
     }
 }
 
@@ -102,7 +105,7 @@ class TokenSource(private val fetch: suspend () -> AccessToken) {
 
 object OAuthTokens {
     private suspend fun post(url: String, form: FormBody, what: String): JSONObject = withContext(Dispatchers.IO) {
-        CloudHttp.client.newCall(Request.Builder().url(url).post(form).build()).execute().use { res ->
+        CloudHttp.client.newCall(Request.Builder().url(url).post(form).build()).executeCancellable().use { res ->
             val body = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
                 val why = runCatching {
@@ -183,12 +186,15 @@ object OAuthBridge {
     }
 
     fun deliver(uri: Uri) {
+        if (pendingState.isBlank() || pendingVerifier.isBlank() || uri.getQueryParameter("state") != pendingState || _results.value != null) return
         _results.value = OAuthRedirect(
             code = uri.getQueryParameter("code"),
             state = uri.getQueryParameter("state"),
             error = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error"),
         )
     }
+
+    fun cancel() { pendingState = ""; pendingVerifier = ""; consume() }
 
     fun consume() {
         _results.value = null

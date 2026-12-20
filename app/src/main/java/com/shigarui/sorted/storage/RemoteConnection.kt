@@ -83,6 +83,7 @@ data class RemoteItem(
 object RemotePaths {
     fun normalize(path: String): String {
         val segs = path.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
+        require(".." !in segs) { "Invalid remote path" }
         return "/" + segs.joinToString("/")
     }
 

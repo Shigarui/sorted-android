@@ -122,6 +122,7 @@ internal object NativeArchive {
                 val failed = mutableListOf<String>()
                 var currentFos: FileOutputStream? = null
                 var currentFile: File? = null
+        var destination: File? = null
 
                 try {
                     archive.extract(null, false, object : IArchiveExtractCallback {
@@ -139,8 +140,10 @@ internal object NativeArchive {
 
                             val target = ArchiveFs.resolveConflict(outFile, conflict) ?: return null
                             target.parentFile?.mkdirs()
-                            currentFos = FileOutputStream(target)
-                            currentFile = target
+                    destination = target
+                    val tmp = File.createTempFile(".sorted-extract-", ".tmp", target.parentFile)
+                    currentFile = tmp
+                    currentFos = FileOutputStream(tmp)
                             return ISequentialOutStream { data ->
                                 if (isCancelled()) {
                                     cancelled = true
@@ -154,11 +157,14 @@ internal object NativeArchive {
 
                         override fun setOperationResult(result: ExtractOperationResult) {
                             currentFos?.close(); currentFos = null
-                            val file = currentFile; currentFile = null
+                    val file = currentFile
                             if (file == null) return
                             if (result == ExtractOperationResult.OK) {
-                                done++
-                                onProgress?.invoke(done, totalFiles, file.name)
+                        if (isCancelled()) throw java.util.concurrent.CancellationException()
+                        ArchiveFs.commitEntry(file, destination!!, conflict)
+                        currentFile = null
+                        done++
+                                onProgress?.invoke(done, totalFiles, destination.name)
                             } else {
                                 file.delete()
                                 failed += "${file.name} ($result)"
@@ -176,6 +182,7 @@ internal object NativeArchive {
                     throw e
                 } finally {
                     currentFos?.close()
+            currentFile?.delete()
                 }
 
                 if (failed.isNotEmpty()) {

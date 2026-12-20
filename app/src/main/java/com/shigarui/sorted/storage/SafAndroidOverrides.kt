@@ -234,6 +234,9 @@ object SafAndroidOverrides {
         val p = prefs ?: return
         val norm = SafOverridePaths.normalizePath(localPath)
         val updated = _grants.value.filterNot { it.localPath.equals(norm, ignoreCase = true) }
+        _grants.value.filter { old -> updated.none { it.treeUri == old.treeUri } }.forEach {
+            runCatching { appCtx?.contentResolver?.releasePersistableUriPermission(Uri.parse(it.treeUri), 3) }
+        }
         p.safAndroidGrantsJson = SafOverridePaths.encode(updated)
         _grants.value = updated
         ShizukuBridge.notifyBackendChanged()
@@ -297,6 +300,14 @@ object SafAndroidOverrides {
     private fun resolveDocument(localPath: String, createParents: Boolean = false): DocumentFile? {
         val ctx = appCtx ?: return null
         val (grant, segments) = SafOverridePaths.findBestGrant(_grants.value, localPath) ?: return null
+        if (!createParents && segments.isNotEmpty() && segments.none { it.isEmpty() || it == "." || it == ".." }) {
+            val tree = Uri.parse(grant.treeUri)
+            if (tree.authority == "com.android.externalstorage.documents") {
+                val id = android.provider.DocumentsContract.getTreeDocumentId(tree).trimEnd('/') + "/" + segments.joinToString("/")
+                val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                DocumentFile.fromSingleUri(ctx, uri)?.takeIf { it.exists() && it.isFile }?.let { return it }
+            }
+        }
         var cur = DocumentFile.fromTreeUri(ctx, Uri.parse(grant.treeUri)) ?: return null
         for (seg in segments) {
             val next = cur.findFile(seg) ?: if (createParents) cur.createDirectory(seg) else null

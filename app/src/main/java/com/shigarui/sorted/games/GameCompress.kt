@@ -39,7 +39,7 @@ object GameCompress {
             val ext = f.extension.lowercase()
             when {
                 f.name.lowercase() in cueTracks -> null
-                ext == "cue" -> Job(f, listOf(f) + CueSheet.files(f).map { File(dir, it) }.filter { it.exists() })
+                ext == "cue" -> CueSheet.files(f).takeIf { it.isNotEmpty() }?.let { names -> Job(f, listOf(f) + names.map { File(dir, it) }) }
                 ext in Console.ARCHIVE_EXTS || ext in setOf("chd", "rvz", "cso", "pbp", "wbfs", "m3u") -> null
                 Console.byExt(ext) != null || ext in setOf("iso", "bin", "gdi", "cdi") -> Job(f, listOf(f))
                 else -> null
@@ -77,13 +77,14 @@ object GameCompress {
         val tmp = File(target.parentFile, ".${target.name}.sorted-tmp")
         if (!tmp.createNewFile()) throw IOException("A temporary archive already exists")
         try {
-            val crcs = job.members.associate { it.name to crcOf(it) }
+            val crcs = job.members.associate { it.name to crcOf(it, cancelled) }
             when (format) {
                 Format.ZIP -> writeZip(job.members, tmp, onBytes, cancelled)
-                Format.SEVEN_Z -> write7z(job.members, tmp, onBytes)
+                Format.SEVEN_Z -> write7z(job.members, tmp, onBytes, cancelled)
             }
             if (cancelled()) throw IOException("Cancelled")
-            verify(tmp, format, crcs)
+            verify(tmp, format, crcs, cancelled)
+            if (cancelled()) throw IOException("Cancelled")
             java.nio.file.Files.move(tmp.toPath(), target.toPath())
             return target
         } catch (e: Exception) {
@@ -92,11 +93,11 @@ object GameCompress {
         }
     }
 
-    private fun crcOf(f: File): Long {
+    private fun crcOf(f: File, cancelled: () -> Boolean): Long {
         val c = CRC32()
         f.inputStream().buffered(256 * 1024).use { inp ->
             val buf = ByteArray(256 * 1024)
-            while (true) { val n = inp.read(buf); if (n < 0) break; c.update(buf, 0, n) }
+            while (true) { if (cancelled()) throw IOException("Cancelled"); val n = inp.read(buf); if (n < 0) break; c.update(buf, 0, n) }
         }
         return c.value
     }
@@ -120,7 +121,7 @@ object GameCompress {
         }
     }
 
-    private fun write7z(members: List<File>, out: File, onBytes: (Long) -> Unit) {
+    private fun write7z(members: List<File>, out: File, onBytes: (Long) -> Unit, cancelled: () -> Boolean) {
         val total = members.sumOf { it.length() }
         val opened = ArrayList<RandomAccessFile>()
         RandomAccessFile(out, "rw").use { raf ->
@@ -133,7 +134,7 @@ object GameCompress {
                         if (!operationResultOk) throw IOException("7z write failed")
                     }
                     override fun setTotal(t: Long) {}
-                    override fun setCompleted(complete: Long) { onBytes(complete.coerceAtMost(total)) }
+                    override fun setCompleted(complete: Long) { if (cancelled()) throw IOException("Cancelled"); onBytes(complete.coerceAtMost(total)) }
                     override fun getItemInformation(index: Int, outItemFactory: OutItemFactory<IOutItem7z>): IOutItem7z {
                         val m = members[index]
                         return outItemFactory.createOutItem().apply {
@@ -156,14 +157,14 @@ object GameCompress {
     }
 
     /** Reads the archive back: every original name must be there with the same CRC. */
-    private fun verify(archive: File, format: Format, expected: Map<String, Long>) {
+    private fun verify(archive: File, format: Format, expected: Map<String, Long>, cancelled: () -> Boolean) {
         val got = HashMap<String, Long>()
         when (format) {
             Format.ZIP -> ZipFile(archive).use { z ->
                 for (e in z.entries()) {
                     // Re-read the data too: the stored CRC alone wouldn't catch a bad write
                     val c = CRC32()
-                    z.getInputStream(e).use { inp -> val b = ByteArray(256 * 1024); while (true) { val n = inp.read(b); if (n < 0) break; c.update(b, 0, n) } }
+                    z.getInputStream(e).use { inp -> val b = ByteArray(256 * 1024); while (true) { if (cancelled()) throw IOException("Cancelled"); val n = inp.read(b); if (n < 0) break; c.update(b, 0, n) } }
                     if (c.value != e.crc) throw IOException("${e.name} reads back wrong")
                     got[e.name] = c.value
                 }
@@ -184,7 +185,7 @@ object GameCompress {
                             if (r != net.sf.sevenzipjbinding.ExtractOperationResult.OK) throw IOException("7z test failed: $r")
                         }
                         override fun setTotal(t: Long) {}
-                        override fun setCompleted(c: Long) {}
+                        override fun setCompleted(c: Long) { if (cancelled()) throw IOException("Cancelled") }
                     })
                 } finally { a.close() }
             }

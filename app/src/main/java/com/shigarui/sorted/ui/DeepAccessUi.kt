@@ -228,7 +228,7 @@ fun DeepAccessCard() {
     var turnOffAfterStart by remember { mutableStateOf(prefs.adbTurnOffAfterStart) }
     var showPairDialog by remember { mutableStateOf(false) }
     var showSafTargetDialog by remember { mutableStateOf(false) }
-    var pendingSafTargetPath by remember { mutableStateOf<String?>(null) }
+    var pendingSafTargetPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     val safOverridePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data

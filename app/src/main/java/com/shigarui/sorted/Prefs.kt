@@ -297,18 +297,26 @@ class Prefs(ctx: Context) {
     fun clearRecentSearches() = sp.edit().remove("recent_searches").apply()
 
     // --- Undo holds: files put back with Undo that rules leave alone for UNDO_HOLD_DAYS
-    private fun undoHolds(now: Long): Map<String, Long> =
-        (sp.getString("undo_holds", "") ?: "").lineSequence().mapNotNull { line ->
+    private var heldRaw: String? = null
+    private var held = emptyMap<String, Long>()
+    @Synchronized private fun undoHolds(now: Long): Map<String, Long> {
+        val raw = sp.getString("undo_holds", "").orEmpty()
+        if (raw == heldRaw) return held
+        heldRaw = raw
+        held = raw.lineSequence().mapNotNull { line ->
             val tab = line.lastIndexOf('\t')
             if (tab <= 0) null else line.substring(0, tab) to (line.substring(tab + 1).toLongOrNull() ?: 0L)
         }.filter { it.second > now }.toMap()
+        return held
+    }
 
+    @Synchronized
     fun holdFromRules(path: String, now: Long = System.currentTimeMillis()) {
-        val map = undoHolds(now) + (path to now + UNDO_HOLD_DAYS * 86_400_000L)
+        val map = undoHolds(now).filterValues { it > now } + (path to now + UNDO_HOLD_DAYS * 86_400_000L)
         sp.edit().putString("undo_holds", map.entries.joinToString("\n") { "${it.key}\t${it.value}" }).apply()
     }
 
-    fun isHeldFromRules(path: String, now: Long = System.currentTimeMillis()): Boolean = undoHolds(now).containsKey(path)
+    fun isHeldFromRules(path: String, now: Long = System.currentTimeMillis()): Boolean = (undoHolds(now)[path] ?: 0L) > now
 
     // --- Games
     /** Region order for "one version per game", most wanted first. */

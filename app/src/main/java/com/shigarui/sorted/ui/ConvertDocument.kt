@@ -94,10 +94,11 @@ private fun writePdf(text: String, output: File, job: Job) {
 }
 
 internal fun saveConversion(dir: File, name: String, target: DocumentKind, write: (File) -> Unit): File {
+    dir.mkdirs()
     val tmp = File.createTempFile(".sorted-export-", ".tmp", dir)
     try {
         write(tmp)
-        val stem = name.substringBeforeLast('.').ifBlank { "Document" }
+        val stem = com.shigarui.sorted.storage.FilePaths.safeName(name).substringBeforeLast('.').ifBlank { "Document" }
         for (n in 0..999) {
             val suffix = if (n == 0) "" else " ($n)"
             val dest = File(dir, "$stem$suffix.${target.name.lowercase()}")

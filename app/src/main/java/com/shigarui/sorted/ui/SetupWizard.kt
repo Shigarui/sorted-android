@@ -218,9 +218,15 @@ private fun StorageStep() {
 @Composable
 fun StorageAccessCard(onAddSafBookmark: (() -> Unit)? = null) {
     val ctx = LocalContext.current
-    // Re-check every second while on screen, so it updates after coming back from Android's settings
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val listener = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(listener)
+        onDispose { owner.lifecycle.removeObserver(listener) }
+    }
     val allFilesGranted = remember(tick) { if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true }
     val canInstallApps = remember(tick) { ApkInstaller.canRequestInstalls(ctx) }
     val ignoringBattery = remember(tick) {
@@ -334,7 +340,9 @@ private fun RetroArchStep() {
         else "Found RetroArch: ${installed.joinToString(", ")}")
     GlassCard {
         candidates.forEach { path ->
-            val exists = File(path).isDirectory
+            val exists = androidx.compose.runtime.produceState(false, path) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(path).isDirectory }
+            }.value
             val hidden = path.contains("/Android/data/")
             Row(Modifier.fillMaxWidth().clickable { chosen = path; saved = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = chosen == path, onClick = null)

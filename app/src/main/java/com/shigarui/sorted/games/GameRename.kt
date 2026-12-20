@@ -68,9 +68,13 @@ object GameRename {
             val item = runCatching { planOne(f, dats) }.getOrElse { Item(f, null, Status.ERROR, detail = it.message ?: it.javaClass.simpleName) }
             val checked = if (item.status == Status.RENAME) {
                 val target = File(f.parentFile, item.newName!!)
-                val takenOnDisk = target.exists() && !target.absolutePath.equals(f.absolutePath, ignoreCase = true)
-                if (takenOnDisk || !claimed.add(item.newName.lowercase())) item.copy(status = Status.TAKEN)
-                else item.copy(sidecars = sidecarsFor(f, item.newName, retroArchDir))
+                val planned = item.copy(sidecars = sidecarsFor(f, item.newName, retroArchDir))
+                val moves = planned.tracks + planned.sidecars + Move(f, target)
+                val keys = moves.map { it.to.absolutePath.lowercase() }
+                if (keys.distinct().size != keys.size || keys.any { it in claimed } ||
+                    moves.any { it.to.exists() && !java.nio.file.Files.isSameFile(it.from.toPath(), it.to.toPath()) })
+                    item.copy(status = Status.TAKEN)
+                else planned.also { claimed.addAll(keys) }
             } else item
             out += checked
         }
@@ -166,7 +170,7 @@ object GameRename {
                 if (!k.isFile || k == game || !k.name.startsWith("$oldBase.")) continue
                 if (!isSidecar(k.name)) continue
                 val to = File(d, newBase + k.name.substring(oldBase.length))
-                if (!to.exists()) out += Move(k, to)
+                out += Move(k, to)
             }
         }
         return out
@@ -175,6 +179,7 @@ object GameRename {
     data class Result(val renamed: Int, val failed: List<String>)
 
     /** Renames the [items] (status RENAME), their tracks and sidecars, and fixes cue sheets and playlists. */
+    @Synchronized
     fun apply(items: List<Item>, onRenamed: (File, File) -> Unit = { _, _ -> }): Result {
         var ok = 0
         val failed = ArrayList<String>()
@@ -182,15 +187,33 @@ object GameRename {
             try {
                 val dir = item.file.parentFile!!
                 val target = File(dir, item.newName!!)
-                // Tracks first, then the cue sheet text, then the cue itself
-                if (item.tracks.isNotEmpty()) {
-                    for (m in item.tracks) if (!m.from.renameTo(m.to)) throw IOException("Could not rename ${m.from.name}")
-                    val text = item.file.readText()
-                    item.file.writeText(CueSheet.rewrite(text, item.tracks.associate { it.from.name to it.to.name }))
+                val done = mutableListOf<Move>()
+                val rewritten = if (item.tracks.isEmpty()) null else {
+                    val current = CueSheet.files(item.file)
+                    require(current.isNotEmpty() && item.tracks.all { it.from.name in current }) { "Track list changed" }
+                    val shared = dir.listFiles()?.filter { it != item.file && it.extension.equals("cue", true) }
+                        ?.flatMap { CueSheet.listed(it) }?.map { it.lowercase() }?.toSet() ?: throw IOException("Cannot check shared tracks")
+                    require(item.tracks.none { it.from.name.lowercase() in shared }) { "Another cue uses these tracks" }
+                    CueSheet.rewrite(item.file.readText(), item.tracks.associate { it.from.name to it.to.name })
                 }
-                if (!renameCaseSafe(item.file, target)) throw IOException("Could not rename ${item.file.name}")
+                try {
+                    for (m in item.tracks + item.sidecars + Move(item.file, target)) {
+                        if (m.from == m.to) continue
+                        renameCaseSafe(m.from, m.to)
+                        done.add(m)
+                    }
+                    if (rewritten != null) {
+                        val tmp = File.createTempFile(".sorted-", ".cue.tmp", dir)
+                        try {
+                            tmp.writeText(rewritten)
+                            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                        } finally { tmp.delete() }
+                    }
+                } catch (e: Exception) {
+                    done.asReversed().forEach { m -> runCatching { renameCaseSafe(m.to, m.from) }.onFailure(e::addSuppressed) }
+                    throw e
+                }
                 onRenamed(item.file, target)
-                for (m in item.sidecars) if (!m.from.renameTo(m.to)) AppLog.w("GameRename", "Could not rename ${m.from.name}")
                 fixPlaylists(dir, buildMap {
                     put(item.file.name, target.name)
                     item.tracks.forEach { put(it.from.name, it.to.name) }
@@ -205,12 +228,14 @@ object GameRename {
     }
 
     /** File systems that ignore case need a two-step rename for `game.nes` -> `Game.nes`. */
-    private fun renameCaseSafe(from: File, to: File): Boolean {
-        if (from.name.equals(to.name, ignoreCase = true) && from.name != to.name) {
-            val mid = File(from.parentFile, ".${from.name}.sorted-rename")
-            return from.renameTo(mid) && mid.renameTo(to)
-        }
-        return from.renameTo(to)
+    private fun renameCaseSafe(from: File, to: File) {
+        require(from.parentFile == to.parentFile && !java.nio.file.Files.isSymbolicLink(from.toPath()))
+        if (from.name.equals(to.name, true) && from != to) {
+            val mid = File(from.parent, ".sorted-" + java.util.UUID.randomUUID())
+            java.nio.file.Files.move(from.toPath(), mid.toPath())
+            try { java.nio.file.Files.move(mid.toPath(), to.toPath()) }
+            catch (e: Exception) { java.nio.file.Files.move(mid.toPath(), from.toPath()); throw e }
+        } else java.nio.file.Files.move(from.toPath(), to.toPath())
     }
 
     /** Rewrites `.m3u` lines in [dir] that name a renamed file. */
@@ -223,7 +248,7 @@ object GameRename {
                 val t = line.trim()
                 val name = t.substringAfterLast('/')
                 val new = renames[name]
-                if (new != null && !t.startsWith("#")) { changed = true; line.replace(name, new) } else line
+                if (new != null && !t.startsWith("#")) { changed = true; line.substringBeforeLast(name) + new + line.substringAfterLast(name) } else line
             }
             if (changed) m.writeText(fixed.joinToString("\n") + "\n")
         }

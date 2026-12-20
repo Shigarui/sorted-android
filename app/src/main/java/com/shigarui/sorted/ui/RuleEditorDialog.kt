@@ -99,7 +99,7 @@ fun RuleEditorDialog(
         if (r.isEmpty) return
         val root = LocalStorage.defaultRoot()
         fun isPhone(p: String) = !p.startsWith("/") || p.startsWith("/storage/") || p.startsWith("/sdcard")
-        r.action?.let { action = it }
+        r.action?.let { action = it; if (it == RuleAction.COPY) conflict = ConflictPolicy.SKIP }
         r.includeSubfolders?.let { includeSubfolders = it }
         r.mode?.let { matchMode = it }
         r.pattern?.let { matchPattern = it }
@@ -130,7 +130,7 @@ fun RuleEditorDialog(
     val olderThanHours = (ageText.toIntOrNull() ?: 0).coerceIn(0, 100_000) * (if (ageInDays) 24 else 1)
     val regexProblem = if (matchMode == MatchMode.REGEX) RuleMatcher.regexError(matchPattern.trim()) else null
     val safetyProblem = RuleSafety.problem(
-        initial.copy(action = action.name, includeSubfolders = includeSubfolders, sourceType = srcType.name, sourcePath = srcPath)
+        initial.copy(action = action.name, includeSubfolders = includeSubfolders, destType = dstType.name, sourceType = srcType.name, sourcePath = srcPath)
     )
     val canSave = name.isNotBlank() && srcPath.isNotBlank() &&
         (dstPath.isNotBlank() || !action.needsDestination) &&
@@ -300,7 +300,11 @@ fun RuleEditorDialog(
                     if (testName.isNotBlank() && regexProblem == null) {
                         val t = testName.trim().trimStart('/')
                         val sample = FileEntry(StorageType.LOCAL, FilePaths.join(srcPath, t), FilePaths.name(t), isDir = false)
-                        val hit = RuleMatcher.matchesPattern(sample, matchMode, matchPattern, relativePath = t)
+                    val hit = androidx.compose.runtime.produceState(false, t, matchMode, matchPattern) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            RuleMatcher.matchesPattern(sample, matchMode, matchPattern, relativePath = t)
+                        }
+                    }.value
                         Text(
                             if (hit) "\u2713 Matches" else "\u2717 Doesn't match",
                             style = MaterialTheme.typography.bodySmall,
@@ -370,6 +374,7 @@ fun RuleEditorDialog(
                             selected = action == a,
                             onClick = {
                                 action = a
+                                if (a == RuleAction.COPY) conflict = ConflictPolicy.SKIP
                                 if (a == RuleAction.SORT_GAMES) {
                                     if (matchMode == MatchMode.EXTENSIONS && matchPattern == "pdf") matchPattern = "*"
                                 }
@@ -504,6 +509,7 @@ fun RuleEditorDialog(
                     }
                 } else if (action != RuleAction.DELETE) {
                     Text("If file already exists", style = MaterialTheme.typography.labelMedium)
+                    if (action == RuleAction.COPY && conflict == ConflictPolicy.RENAME) Text("Rename keeps a new copy after each change. Choose Skip to keep only the first copy.", color = Pal.Gold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ConflictPolicy.entries.forEach { cp ->
                             FilterChip(selected = conflict == cp, onClick = { conflict = cp }, label = { Text(cp.label) })

@@ -271,6 +271,7 @@ fun NiagaraAlphabetScroller(
                 .pointerInput(sections) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                    try {
                         isDragging = true
                         lastSelectedSlot = -1
                         updateFromY(down.position.y)
@@ -284,9 +285,11 @@ fun NiagaraAlphabetScroller(
                             updateFromY(change.position.y)
                             change.consume()
                         }
+                    } finally {
                         isDragging = false
                         activeFloatIndex = -1f
                         lastSelectedSlot = -1
+                    }
                     }
                 },
             horizontalAlignment = Alignment.CenterHorizontally,

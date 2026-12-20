@@ -178,7 +178,7 @@ internal fun BulkRenameDialog(files: List<File>, close: () -> Unit, changed: () 
             title = { Text("Rename $count items?") },
             text = {
                 Column {
-                    LaunchedEffect(Unit) { delay(100); cancel.requestFocus() }
+                    LaunchedEffect(Unit) { delay(100); runCatching { cancel.requestFocus() } }
                     Text("Extensions stay the same. Playlists, saves and other references are not updated.")
                     LazyColumn(Modifier.heightIn(max = 150.dp)) {
                         items(rows.filter { it.changes }) {
@@ -276,7 +276,7 @@ private fun RenameControls(modifier: Modifier, data: BulkRename.Batch, rule: Rul
         }
         Spacer(Modifier.height(8.dp))
     }
-    LaunchedEffect(Unit) { delay(120); first.requestFocus() }
+    LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
     if (copyName) {
         AlertDialog(
             onDismissRequest = { copyName = false }, containerColor = Pal.Sheet,

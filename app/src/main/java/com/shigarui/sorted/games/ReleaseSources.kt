@@ -1,5 +1,7 @@
 package com.shigarui.sorted.games
 
+import com.shigarui.sorted.storage.executeCancellable
+
 import com.shigarui.sorted.games.AppFeeds.Asset
 import com.shigarui.sorted.games.AppFeeds.Channel
 import com.shigarui.sorted.games.AppFeeds.CheckError
@@ -13,7 +15,8 @@ import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
 internal object ReleaseSources {
-    const val UA = "Sorted-Android/1.0.13"
+    val UA = "Sorted-Android/" + com.shigarui.sorted.BuildConfig.VERSION_NAME
+    val baseClient by lazy { OkHttpClient.Builder().followRedirects(false).build() }
     const val DOLPHIN = "Dolphin"
     const val RETRO = "RetroArch"
     const val PSP = "PPSSPP"
@@ -23,7 +26,7 @@ internal object ReleaseSources {
     private const val BOT = "https://buildbot.libretro.com"
     private const val PSP_PAGE = "https://www.ppsspp.org/download/"
     private val component = Regex("[a-z0-9_][a-z0-9_.-]{0,99}")
-    private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(18, TimeUnit.SECONDS).build() }
+    private val client by lazy { baseClient.newBuilder().followRedirects(false).callTimeout(18, TimeUnit.SECONDS).build() }
 
     fun normalize(raw: String): String? {
         val url = raw.trim().lowercase().trimEnd('/')
@@ -77,19 +80,28 @@ internal object ReleaseSources {
 
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", UA)
 
-    private fun read(url: String): String = client.newCall(request(url).build()).execute().use { r ->
-        if (r.code != 200) throw CheckError("Source returned HTTP " + r.code)
+    private suspend fun read(url: String): String = client.newCall(request(url).build()).executeCancellable().use { r ->
+        if (r.code != 200) throw CheckError("Source returned HTTP " + r.code, r.code == 403 || r.code == 429)
         AppFeeds.readBounded(checkNotNull(r.body).byteStream())
     }
 
-    private fun sized(id: String, asset: Asset): Asset? {
+    private suspend fun sized(id: String, asset: Asset): Asset? {
         val url = asset.url.toHttpUrlOrNull() ?: return null
         if (!UpdatePolicy.allowed(url, id, true)) return null
         if (asset.size > 0) return asset
-        return client.newCall(request(asset.url).header("Accept-Encoding", "identity").head().build()).execute().use {
-            val size = it.header("Content-Length")?.toLongOrNull() ?: 0L
-            if (it.code == 200 && size > 0) asset.copy(size = size) else null
+        var current = url
+        repeat(6) { hop ->
+            if (!UpdatePolicy.allowed(current, id, hop == 0)) return null
+            client.newCall(request(current.toString()).header("Accept-Encoding", "identity").head().build()).executeCancellable().use {
+                if (it.isRedirect) {
+                    current = current.resolve(it.header("Location") ?: return null) ?: return null
+                } else {
+                    val size = it.header("Content-Length")?.toLongOrNull() ?: 0L
+                    return if (it.code == 200 && size > 0) asset.copy(size = size) else null
+                }
+            }
         }
+        return null
     }
 
     private fun build(tag: String, urls: List<String>, note: String) =
@@ -152,7 +164,7 @@ internal object ReleaseSources {
         throw CheckError("No matching GitLab release")
     }
 
-    fun archived(id: String): Boolean {
+    suspend fun archived(id: String): Boolean {
         require(AppFeeds.repo(id) == id && id !in presets)
         val endpoint = when {
             id.startsWith(LAB) -> LAB + "api/v4/projects/" + id.removePrefix(LAB).replace("/", "%2F")
@@ -162,7 +174,7 @@ internal object ReleaseSources {
         return org.json.JSONObject(read(endpoint)).getBoolean("archived")
     }
 
-    fun latest(id: String, channel: Channel): Release {
+    suspend fun latest(id: String, channel: Channel): Release {
         require(channel in channels(id))
         val r = when {
             id == PSP -> ppsspp(read(PSP_PAGE))

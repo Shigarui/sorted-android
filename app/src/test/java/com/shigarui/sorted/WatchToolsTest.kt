@@ -56,8 +56,8 @@ class WatchToolsTest {
     @Test fun mergeBothWaysKeepsDistinctSources() {
         val left = mapOf("RetroArch" to Channel.Nightly, "a/b" to Channel.Stable)
         val right = mapOf("RetroArch" to Channel.Stable, "PPSSPP" to Channel.Stable)
-        assertEquals(left + right, WatchTools.merge(left, right, true))
-        assertEquals(right + left, WatchTools.merge(left, right, false))
+        assertEquals(left + right + ("RetroArch · Nightly" to Channel.Nightly), WatchTools.merge(left, right, true))
+        assertEquals(right + left + ("RetroArch · Stable" to Channel.Stable), WatchTools.merge(left, right, false))
     }
 
     @Test fun oldReleaseAndArchiveAreIndependent() {

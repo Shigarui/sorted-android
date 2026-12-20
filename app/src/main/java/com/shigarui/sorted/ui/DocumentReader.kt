@@ -86,7 +86,10 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
                     val stream = if (archive == null) App.storage.readerStream(entry) else {
                         val dir = kotlin.io.path.createTempDirectory(cache.toPath(), "reader-").toFile()
                         temp = dir
-                        ArchiveFs.extractSingleToCache(archive, entry.path, dir).inputStream()
+                        val context = currentCoroutineContext()
+                        val extracted = ArchiveFs.extractSingleToCache(archive, entry.path, dir, limit.toLong()) { context.ensureActive() }
+                        if (pdf) { file = extracted; return@withContext }
+                        extracted.inputStream()
                     }
                     stream.use { input ->
                         val job = currentCoroutineContext()
@@ -149,7 +152,7 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
             true
         }.focusRequester(focus).focusable()) {
             if (converting) ConvertDialog(request, file, source) { converting = false }
-            LaunchedEffect(converting) { if (!converting) focus.requestFocus() }
+            LaunchedEffect(converting) { if (!converting) runCatching { focus.requestFocus() } }
             Row(Modifier.fillMaxWidth().background(Pal.NavBar), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = close) { Icon(Icons.Default.Close, "Close reader", tint = Pal.Text) }
                 Text(entry.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Pal.Text)

@@ -63,10 +63,13 @@ internal object WatchTools {
     }
 
     fun merge(local: Map<String, Channel>, remote: Map<String, Channel>, preferRemote: Boolean): Map<String, Channel> {
-        val merged = if (preferRemote) local + remote else remote + local
-        // A pre-1.0.15 device may keep Nightly under the plain source ID.
-        val distinct = merged.entries.sortedBy { if (it.key in local) 0 else 1 }
-            .distinctBy { WatchImport.source(it.key) to it.value }.associate { it.key to it.value }
+        val distinct = (if (preferRemote) remote else local).toMutableMap()
+        for ((id, channel) in (if (preferRemote) local else remote)) {
+            val source = WatchImport.source(id)
+            if (distinct.any { WatchImport.source(it.key) == source && it.value == channel }) continue
+            val key = if (id in distinct) WatchImport.label(source, channel) else id
+            distinct[key] = channel
+        }
         require(distinct.size <= AppFeeds.LIMIT)
         return decode(encode(distinct))
     }

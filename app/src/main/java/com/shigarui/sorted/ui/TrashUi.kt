@@ -62,12 +62,17 @@ fun TrashDialog(onDismiss: () -> Unit) {
         lowWarnings = loaded.second
     }
 
+    var busy by remember { mutableStateOf(false) }
     fun act(block: suspend () -> String) {
+        if (busy) return
+        busy = true
         scope.launch {
+            try {
             val msg = runCatching { withContext(Dispatchers.IO) { block() } }.getOrElse { "Failed: ${it.message}" }
             toast(ctx, msg)
             nonce++
             App.leftPane.refresh(); App.rightPane.refresh()
+            } finally { busy = false }
         }
     }
 

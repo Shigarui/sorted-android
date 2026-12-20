@@ -1,5 +1,7 @@
 package com.shigarui.sorted.games
 
+import com.shigarui.sorted.storage.executeCancellable
+
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -68,18 +70,18 @@ internal object AppFeeds {
     }
 
     private val http by lazy {
-        OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build()
+        ReleaseSources.baseClient.newBuilder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build()
     }
 
     class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
 
-    fun latest(id: String, channel: Channel = Channel.Stable): Release {
+    suspend fun latest(id: String, channel: Channel = Channel.Stable): Release {
         require(repo(id) == id)
         if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel)
         val path = if (channel == Channel.Stable) "/latest" else "?per_page=20"
         val request = Request.Builder().url("https://api.github.com/repos/$id/releases$path")
-            .header("User-Agent", "Sorted-Android").build()
-        return http.newCall(request).execute().use { response ->
+            .header("User-Agent", ReleaseSources.UA).build()
+        return http.newCall(request).executeCancellable().use { response ->
             when (response.code) {
                 200 -> parse(readBounded(checkNotNull(response.body).byteStream()), channel)
                 403, 429 -> throw CheckError("GitHub access limited. Try again later.", true)

@@ -90,8 +90,7 @@ fun ActivityScreen() {
                         AccentButton("Retry All", icon = Icons.Filled.Refresh, enabled = !retrying) {
                             scope.launch {
                                 retrying = true
-                                val (ok, left) = App.executor.retryPendingFailures()
-                                retrying = false
+                                val (ok, left) = try { App.executor.retryPendingFailures() } finally { retrying = false }
                                 toast(ctx, "Retried: $ok succeeded, $left remaining")
                             }
                         }
@@ -109,8 +108,7 @@ fun ActivityScreen() {
                         FrostButton("Retry", enabled = !retrying) {
                             scope.launch {
                                 retrying = true
-                                val ok = App.executor.retryOne(item)
-                                retrying = false
+                                    val ok = try { App.executor.retryOne(item) } finally { retrying = false }
                                 toast(ctx, if (ok) "Transfer succeeded" else "Still failing")
                             }
                         }

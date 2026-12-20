@@ -159,6 +159,8 @@ class PaneState(
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var shizukuBlock by mutableStateOf<ShizukuStatus?>(null)
+    internal var reading by mutableStateOf<ReaderRequest?>(null)
+    var addingConnection by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var searchActive by mutableStateOf(false)
     /** Search all of phone storage (from the file index) instead of the current folder. */
@@ -175,9 +177,10 @@ class PaneState(
     var cursor by mutableIntStateOf(0)
     var cursorPath by mutableStateOf<String?>(null)
 
+    var generation = 0L
     fun moveCursor(row: Int) {
-        cursor = row
-        cursorPath = entries.getOrNull(row)?.path
+        cursor = row.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+        cursorPath = entries.getOrNull(cursor)?.path
     }
 
     /** The file the cursor is on right now, looked up by identity so A, X and Y never act on a row that moved. */
@@ -326,7 +329,7 @@ fun FilesScreen(
 
     // Refresh panes & toast whenever an App-scoped background transfer batch finishes
     LaunchedEffect(Unit) {
-        TransferManager.events.collectLatest { ev ->
+        TransferManager.events.collect { ev ->
             if (ev.message.isNotEmpty()) toast(ctx, ev.message)
             if (ev.affectedPaths.isNotEmpty()) {
                 if (ev.message.isEmpty()) kotlinx.coroutines.delay(200)
@@ -411,6 +414,7 @@ fun FilesScreen(
     fun installPackage(entry: FileEntry) = TransferManager.enqueue(ctx, InstallJob(entry))
 
     fun pasteClipboardInto(targetPane: PaneState) {
+        if (targetPane.inArchive) return
         val clip = FileClipboard.state.value ?: return
         TransferManager.enqueue(
             ctx = ctx,
@@ -434,13 +438,18 @@ fun FilesScreen(
             single.isDir -> "${single.name}.zip"
             else -> "${FilePaths.baseName(single.name)}.zip"
         }
-        val zipName = FilePaths.nextAvailableName(wanted) { File(pane.path, it).exists() }
+        if (pane.inArchive) return
+        val dir = pane.path
         pane.selectedPaths = emptySet()
-        TransferManager.enqueue(ctx, ZipJobRequest(files.map { it.path }, File(pane.path, zipName).absolutePath))
+        scope.launch {
+            val zipName = withContext(Dispatchers.IO) { FilePaths.nextAvailableName(wanted) { File(dir, it).exists() } }
+            TransferManager.enqueue(ctx, ZipJobRequest(files.map { it.path }, File(dir, zipName).absolutePath))
+        }
     }
 
     fun transferToOtherPane(sourcePane: PaneState, files: List<FileEntry>, action: RuleAction) {
         val targetPane = if (sourcePane.id == 0) rightPane else leftPane
+        if (sourcePane.inArchive || targetPane.inArchive) return
         sourcePane.selectedPaths = emptySet()
         TransferManager.enqueue(
             ctx = ctx,
@@ -498,6 +507,20 @@ fun FilesScreen(
     }
     selectionMenu?.let { pane ->
         val files = pane.entries.filter { it.path in pane.selectedPaths }
+        if (pane.inArchive) {
+            AlertDialog(onDismissRequest = { selectionMenu = null },
+                title = { Text("Extract marked files") },
+                text = { Text("Extract " + files.size + " entries next to the archive? Existing files will be kept.") },
+                confirmButton = { TextButton(onClick = {
+                    pane.archivePath?.let { path ->
+                        TransferManager.enqueue(ctx, ExtractJobRequest(path, File(path).parent!!, entries = files.map { it.path }))
+                    }
+                    pane.selectedPaths = emptySet()
+                    selectionMenu = null
+                }) { Text("Extract") } },
+                dismissButton = { TextButton(onClick = { selectionMenu = null }) { Text("Cancel") } })
+            return@let
+        }
         val other = if (pane.id == 0) 2 else 1
         SelectionActionsDialog(
             count = files.size, otherPaneNumber = other,
@@ -530,7 +553,8 @@ fun FilesScreen(
             onConfirm = {
                 reviewTransfer = null
                 // Check nothing changed while the review was open
-                val stillThere = req.files.all { f -> req.source.entries.any { it.path == f.path } }
+                val paths = req.source.entries.mapTo(hashSetOf()) { it.path }
+                val stillThere = !req.source.inArchive && !req.target.inArchive && req.files.all { it.path in paths }
                 when {
                     req.target.path != req.destPath || req.target.storage != req.destStorage ->
                         toast(ctx, "Pane ${req.target.id + 1} changed folder, so nothing was copied. Check and try again.")
@@ -793,7 +817,7 @@ fun FilesScreen(
             }
 
             // Persistent Cut / Copy Clipboard Banner (navigate up or anywhere, then tap Paste Here)
-            clipboard?.let { clip ->
+            clipboard?.takeUnless { activePane.inArchive }?.let { clip ->
                 GlassCard(
                     selected = true,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1017,7 +1041,7 @@ fun FilesScreen(
         }
 
         // FAB (+) menu for New Folder, New File, New Rule in this folder
-        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+        if (!activePane.inArchive) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
             FloatingActionButton(
                 onClick = { showFabMenu = true },
                 containerColor = Pal.Rust,
@@ -1110,6 +1134,14 @@ fun FilesScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (pane.inArchive) {
+                        ActionRow(Icons.Filled.FolderZip, "Extract next to archive") {
+                            contextEntry = null
+                            pane.archivePath?.let { path ->
+                                TransferManager.enqueue(ctx, ExtractJobRequest(path, File(path).parent!!, entries = listOf(entry.path)))
+                            }
+                        }
+                    } else {
                     if (!entry.isDir && !pane.inArchive && entry.storage == StorageType.LOCAL &&
                         entry.ext.lowercase() in setOf("iso", "chd", "cue", "bin")) {
                         ActionRow(Icons.Filled.Album, "Disc tools") {
@@ -1142,7 +1174,7 @@ fun FilesScreen(
                                 suggestedDestLabel = FilePaths.name(other.path),
                                 nextPriority = nextPrio,
                             )
-                            ruleDraft = draft to pane
+                            ruleDraft = (if (entry.storage == StorageType.SAF) draft.copy(sourcePath = pane.path) else draft) to pane
                         }
                         Text(
                             "If .${entry.ext.ifEmpty { "file" }} lands in ${FilePaths.name(FilePaths.parent(entry.path))} → move to ${FilePaths.name(other.path)}",
@@ -1178,7 +1210,7 @@ fun FilesScreen(
                                         val staged = ShizukuBridge.stageForOpenOrShare(ctx, entry)
                                         LocalStorage.openLocalFile(ctx, entry.copy(path = staged.absolutePath))
                                     } else {
-                                        LocalStorage.openLocalFile(ctx, entry)
+                                        LocalStorage.openLocalFile(ctx, if (LocalStorage.needsStaging(ctx, entry)) entry.copy(path = App.storage.stageForOpen(entry).absolutePath) else entry)
                                     }
                                 }.onFailure { toast(ctx, "No app to open ${entry.name}") }
                             }
@@ -1191,7 +1223,7 @@ fun FilesScreen(
                                         val staged = ShizukuBridge.stageForOpenOrShare(ctx, entry)
                                         LocalStorage.shareLocalFile(ctx, entry.copy(path = staged.absolutePath))
                                     } else {
-                                        LocalStorage.shareLocalFile(ctx, entry)
+                                        LocalStorage.shareLocalFile(ctx, if (LocalStorage.needsStaging(ctx, entry)) entry.copy(path = App.storage.stageForOpen(entry).absolutePath) else entry)
                                     }
                                 }.onFailure { toast(ctx, "Share failed: ${it.message}") }
                             }
@@ -1263,6 +1295,7 @@ fun FilesScreen(
                         contextEntry = null
                         deleteTargets = pane to listOf(entry)
                     }
+                }
                 }
             },
             confirmButton = { TextButton(onClick = { contextEntry = null }) { Text("Close") } },
@@ -1530,22 +1563,22 @@ private fun FilePaneView(
     val folderSizes by App.folderIndex.sizes.collectAsState()
     val scanningFolders by App.folderIndex.scanning.collectAsState()
     var storageMenuOpen by remember { mutableStateOf(false) }
-    var addingConnection by remember { mutableStateOf(false) }
 
-    if (addingConnection) {
+
+    if (pane.addingConnection) {
         ConnectionEditorDialog(
             existing = null,
-            onDismiss = { addingConnection = false },
+            onDismiss = { pane.addingConnection = false },
             onSaved = { saved ->
-                addingConnection = false
+                pane.addingConnection = false
                 toast(ctx, "Saved ${saved.name}")
                 pane.navigate(StorageType.REMOTE, "/${saved.id}")
             },
         )
     }
 
-    var reading by remember { mutableStateOf<ReaderRequest?>(null) }
-    reading?.let { request -> DocumentReader(request) { reading = null } }
+
+    pane.reading?.let { request -> DocumentReader(request) { pane.reading = null } }
 
     /** A row's normal action: tap, or A on a controller. */
     fun activate(entry: FileEntry, fromController: Boolean = false) {
@@ -1554,7 +1587,7 @@ private fun FilePaneView(
         if (pane.selectedPaths.isNotEmpty()) {
             pane.selectedPaths = if (entry.path in pane.selectedPaths) pane.selectedPaths - entry.path else pane.selectedPaths + entry.path
         } else if (kind != null) {
-            reading = ReaderRequest(entry, kind, if (pane.inArchive) pane.archivePath else null)
+            pane.reading = ReaderRequest(entry, kind, if (pane.inArchive) pane.archivePath else null)
         } else if (pane.inArchive) {
             if (entry.isDir) {
                 pane.navigateArchiveDir(entry.path)
@@ -1587,7 +1620,7 @@ private fun FilePaneView(
                         val staged = ShizukuBridge.stageForOpenOrShare(ctx, entry)
                         LocalStorage.openLocalFile(ctx, entry.copy(path = staged.absolutePath))
                     } else {
-                        LocalStorage.openLocalFile(ctx, entry)
+                        LocalStorage.openLocalFile(ctx, if (LocalStorage.needsStaging(ctx, entry)) entry.copy(path = App.storage.stageForOpen(entry).absolutePath) else entry)
                     }
                 }.onFailure { onLongPress(entry) }
             }
@@ -1658,7 +1691,7 @@ private fun FilePaneView(
                     expanded = storageMenuOpen,
                     onDismiss = { storageMenuOpen = false },
                     onPick = { st, p -> pane.navigate(st, p) },
-                    onAddConnection = { addingConnection = true },
+                    onAddConnection = { pane.addingConnection = true },
                     onConfigureNas = { toast(ctx, "Set up your NAS in Settings → NAS Connection") },
                 )
             }
@@ -1738,6 +1771,7 @@ private fun FilePaneView(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+                if (!pane.inArchive) {
                 IconButton(
                     onClick = {
                         FileClipboard.cut(selectedEntries)
@@ -1761,6 +1795,7 @@ private fun FilePaneView(
                 }
                 IconButton(onClick = { onDeleteSelected(selectedEntries) }, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Filled.Delete, "Delete selected", tint = Pal.Coral, modifier = Modifier.size(18.dp))
+                }
                 }
                 IconButton(onClick = { pane.selectedPaths = emptySet() }, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Filled.Close, "Clear selection", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1899,13 +1934,14 @@ private fun FilePaneView(
                     if (sections.size >= 2) sections.map { it.targetIndex }.distinct().sorted()
                     else pane.entries.indices.filter { i -> i == 0 || AlphabetIndex.initialFor(pane.entries[i].name) != AlphabetIndex.initialFor(pane.entries[i - 1].name) }
                 }
+    val currentStarts = androidx.compose.runtime.rememberUpdatedState(letterStarts)
                 var jumpLetter by remember { mutableStateOf<Char?>(null) }
                 var jumpNonce by remember { mutableIntStateOf(0) }
                 LaunchedEffect(jumpNonce) { if (jumpLetter != null) { kotlinx.coroutines.delay(700); jumpLetter = null } }
                 LaunchedEffect(pane.entries) {
                     // Follow the file, not the row number; if it's gone, the file now in its place
                     if (pane.entries.isEmpty()) { pane.cursor = 0; return@LaunchedEffect }
-                    pane.moveCursor(CursorMath.resolve(pane.entries.map { it.path }, pane.cursorPath, pane.cursor))
+                    pane.moveCursor(CursorMath.resolve(pane.entries.map { it.path }, pane.cursorPath, pane.cursor).coerceAtLeast(0))
                 }
                 LaunchedEffect(pane.cursor, pane.entries, controllerOn) {
                     if (!controllerOn) return@LaunchedEffect
@@ -1918,7 +1954,7 @@ private fun FilePaneView(
                         when (cmd) {
                             Cmd.UP, Cmd.DOWN -> pane.moveCursor(CursorMath.move(pane.cursor, pane.entries.size, cmd))
                             Cmd.LETTER_UP, Cmd.LETTER_DOWN -> {
-                                val to = CursorMath.letterJump(pane.cursor, letterStarts, cmd)
+                                val to = CursorMath.letterJump(pane.cursor, currentStarts.value, cmd)
                                 if (to != pane.cursor) {
                                     pane.moveCursor(to)
                                     jumpLetter = pane.entries.getOrNull(to)?.let { AlphabetIndex.initialFor(it.name) }
@@ -2044,7 +2080,7 @@ private fun FilePaneView(
                                 .padding(horizontal = 22.dp, vertical = 8.dp),
                         )
                     }
-                    if (controllerOn) {
+                    if (controllerOn && Controller.hintsVisible) {
                         ControllerHintStrip(
                             position = "${pane.cursor + 1} / ${pane.entries.size}",
                             moreAbove = listState.canScrollBackward,
@@ -2194,6 +2230,7 @@ private suspend fun loadPane(
     folderBytes: Map<String, Long> = emptyMap(),
     foldersFirst: Boolean = true,
 ) {
+    val generation = ++pane.generation
     pane.loading = true
     pane.error = null
     pane.shizukuBlock = null
@@ -2203,6 +2240,7 @@ private suspend fun loadPane(
                 ArchiveFs.listArchive(pane.archivePath!!, pane.archiveInternalPath)
             }
         } else if (pane.searchActive && pane.searchQuery.isNotBlank()) {
+            kotlinx.coroutines.delay(200)
             val root = if (pane.searchEverywhere && pane.storage == StorageType.LOCAL) FileIndex.ALL else pane.path
             App.storage.search(pane.storage, root, pane.searchQuery)
         } else {
@@ -2222,6 +2260,8 @@ private suspend fun loadPane(
         val sorted = withContext(Dispatchers.Default) {
             FilePaths.sortEntries(raw, sort, showHidden, folderBytes, foldersFirst)
         }
+        if (generation != pane.generation) return
+        pane.selectedPaths = pane.selectedPaths.intersect(sorted.mapTo(hashSetOf()) { it.path })
         pane.entries = sorted
         if (!pane.inArchive) {
             App.folderIndex.indexFolders(sorted, force = false)
@@ -2229,14 +2269,16 @@ private suspend fun loadPane(
     } catch (e: CancellationException) {
         throw e
     } catch (e: ShizukuAccessException) {
+        if (generation != pane.generation) return
         pane.shizukuBlock = e.status
         pane.error = e.message ?: "Shizuku permission required"
         pane.entries = emptyList()
     } catch (e: Exception) {
+        if (generation != pane.generation) return
         pane.error = e.message ?: "Failed to load"
         pane.entries = emptyList()
     } finally {
-        pane.loading = false
+        if (generation == pane.generation) pane.loading = false
     }
 }
 

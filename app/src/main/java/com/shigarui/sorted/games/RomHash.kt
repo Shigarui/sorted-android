@@ -61,14 +61,16 @@ object RomHash {
             "zip" -> {
                 val zf = ZipFile(src.file)
                 val e = zf.getEntry(src.innerName) ?: run { zf.close(); throw java.io.IOException("${src.innerName} not in ${src.file.name}") }
-                zf.getInputStream(e).buffered(256 * 1024) to zf
+                try { zf.getInputStream(e).buffered(256 * 1024) to zf } catch (e: Exception) { zf.close(); throw e }
             }
             else -> {
                 // 7z: extract the one entry to the cache, then read it
                 val tmp = File.createTempFile("rom", ".tmp")
-                com.shigarui.sorted.storage.NativeArchive.extractEntry(src.file.absolutePath, src.innerName, tmp)
-                val stream = tmp.inputStream().buffered(256 * 1024)
-                stream to AutoCloseable { stream.close(); tmp.delete() }
+                try {
+                    com.shigarui.sorted.storage.NativeArchive.extractEntry(src.file.absolutePath, src.innerName, tmp)
+                    val stream = tmp.inputStream().buffered(256 * 1024)
+                    stream to AutoCloseable { stream.close(); tmp.delete() }
+                } catch (e: Exception) { tmp.delete(); throw e }
             }
         }
     }

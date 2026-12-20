@@ -191,7 +191,7 @@ object FilePaths {
     }
 
     fun safeName(name: String): String =
-        name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "unnamed" }
+        name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "unnamed" }.let { if (it == "." || it == "..") "unnamed" else it }
 
     /**
      * Generates a non-colliding filename using `base (1).ext`, `base (2).ext`, etc.

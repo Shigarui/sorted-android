@@ -72,6 +72,18 @@ interface AuditLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: AuditLogEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBatch(entries: List<AuditLogEntity>)
+
+    @Query("SELECT * FROM copy_receipts WHERE ruleId = :rule AND path = :path")
+    suspend fun receipt(rule: String, path: String): CopyReceipt?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun recordCopy(entry: CopyReceipt)
+
+    @Query("DELETE FROM copy_receipts WHERE ruleId = :id")
+    suspend fun clearReceipts(id: String)
+
     @Query("UPDATE audit_logs SET status = :status, detail = :detail WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, detail: String)
 
@@ -92,6 +104,9 @@ interface FailedTransferDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: FailedTransferEntity)
+
+    @Query("DELETE FROM failed_transfers WHERE ruleId = :id")
+    suspend fun clearRule(id: String)
 
     @Query("DELETE FROM failed_transfers WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -118,6 +133,9 @@ interface BookmarkDao {
     suspend fun deleteById(id: String)
 }
 
+@androidx.room.Entity(tableName = "copy_receipts", primaryKeys = ["ruleId", "path"])
+data class CopyReceipt(val ruleId: String, val path: String, val fingerprint: String, val destination: String)
+
 @Database(
     entities = [
         SortRuleEntity::class,
@@ -125,8 +143,9 @@ interface BookmarkDao {
         AuditLogEntity::class,
         FailedTransferEntity::class,
         BookmarkEntity::class,
+        CopyReceipt::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class SortedDb : RoomDatabase() {
@@ -145,10 +164,14 @@ abstract class SortedDb : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS copy_receipts (ruleId TEXT NOT NULL, path TEXT NOT NULL, fingerprint TEXT NOT NULL, destination TEXT NOT NULL, PRIMARY KEY(ruleId,path))")
+            }
+        }
         fun build(ctx: Context): SortedDb =
             Room.databaseBuilder(ctx.applicationContext, SortedDb::class.java, "sorted.db")
-                .addMigrations(MIGRATION_1_2)
-                .fallbackToDestructiveMigration(true)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

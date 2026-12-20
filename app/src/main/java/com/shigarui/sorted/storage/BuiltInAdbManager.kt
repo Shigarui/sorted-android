@@ -158,6 +158,7 @@ object BuiltInAdbManager {
         _status.value = BuiltInAdbStatus.CONNECTING
         _lastError.value = null
         try {
+            connectMutex.withLock {
             val mgr = getOrCreateAdbManager(p)
             val ok = mgr.pair("127.0.0.1", port, cleanCode)
             if (!ok) {
@@ -168,6 +169,7 @@ object BuiltInAdbManager {
             }
             p.adbPaired = true
             AppLog.i(TAG, "Wireless Debugging paired successfully on port $port")
+            }
             val started = connectAndStartDaemon(allowEnableWifiAdb = false)
             if (started.isSuccess) {
                 val autoNote = if (hasWriteSecureSettings()) " Auto-reconnect armed." else ""
@@ -402,6 +404,7 @@ object BuiltInAdbManager {
     }
 
     suspend fun forgetPairing() = withContext(Dispatchers.IO) {
+        connectMutex.withLock {
         stopDaemon()
         prefs?.clearBuiltInAdbPairing()
         runCatching { adbManager?.close() }
@@ -409,6 +412,7 @@ object BuiltInAdbManager {
         _lastError.value = null
         _status.value = BuiltInAdbStatus.NOT_PAIRED
         ShizukuBridge.notifyBackendChanged()
+        }
     }
 
     fun diagnosticSummary(): String {
@@ -425,6 +429,11 @@ object BuiltInAdbManager {
 
     private fun runAdbShell(mgr: AbsAdbConnectionManager, command: String): String {
         mgr.openStream("shell:$command").use { stream ->
+            val timer = java.util.Timer(true)
+            timer.schedule(object : java.util.TimerTask() {
+                override fun run() { runCatching { stream.close() } }
+            }, 15000)
+            try {
             val buf = ByteArray(8 * 1024)
             val sb = StringBuilder()
             val inp = stream.openInputStream()
@@ -435,6 +444,7 @@ object BuiltInAdbManager {
                 if (sb.length > 8192) break
             }
             return sb.toString()
+            } finally { timer.cancel() }
         }
     }
 

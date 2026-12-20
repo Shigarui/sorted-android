@@ -215,7 +215,7 @@ class SearchQuery private constructor(
                 "thisyear", "year" -> return start(today.withDayOfYear(1)) to null
             }
             Regex("^(\\d+)\\s*(h|d|w|m|y)$").find(v)?.let { m ->
-                val n = m.groupValues[1].toLong()
+                val n = m.groupValues[1].toLongOrNull() ?: return null
                 val from = when (m.groupValues[2]) {
                     "h" -> nowMs - n * 3_600_000L
                     "d" -> start(today.minusDays(n - 1))
@@ -241,6 +241,6 @@ class SearchQuery private constructor(
         }
 
         private fun parseDate(value: String, nowMs: Long, zone: ZoneId): Matcher? =
-            parseDateRange(value, nowMs, zone)?.let { DateRange(it.first, it.second) }
+            runCatching { parseDateRange(value, nowMs, zone) }.getOrNull()?.let { DateRange(it.first, it.second) }
     }
 }

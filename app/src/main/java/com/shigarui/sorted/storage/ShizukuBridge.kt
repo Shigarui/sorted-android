@@ -302,7 +302,13 @@ object ShizukuBridge {
             waiters += deferred
             refreshStatusLocked()
         }
-        withTimeoutOrNull(timeoutMs) { runCatching { deferred.await() }.getOrNull() }
+        try { withTimeoutOrNull(timeoutMs) { deferred.await() } }
+        finally {
+            synchronized(bindLock) {
+                waiters.remove(deferred)
+                if (waiters.isEmpty() && service == null) binding = false
+            }
+        }
     }
 
     private fun buildAccessDeniedException(): ShizukuAccessException {
@@ -365,6 +371,9 @@ object ShizukuBridge {
         throw buildAccessDeniedException()
     }
 
+    private fun listing(fd: android.os.ParcelFileDescriptor) =
+        parseListingLines(android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() })
+
     suspend fun listDir(path: String): List<FileEntry> = withContext(Dispatchers.IO) {
         // Priority 1: Per-folder persisted SAF grant
         if (SafAndroidOverrides.hasGrantFor(path)) {
@@ -374,7 +383,7 @@ object ShizukuBridge {
         try {
             return@withContext withShellBackend(
                 onBuiltIn = { it.listDir(path) },
-                onShizuku = { parseListingLines(it.listDir(path) ?: "") },
+                onShizuku = { listing(it.listDir(path)) },
             )
         } catch (e: ShizukuAccessException) {
             // Priority 4: At /Android/data or /Android/obb root, surface permanently SAF-granted subfolders if any exist
@@ -396,7 +405,7 @@ object ShizukuBridge {
                 val out = mutableListOf<FileEntry>()
                 fun walk(dir: String, depth: Int) {
                     if (depth > maxDepth) return
-                    for (item in parseListingLines(svc.listDir(dir) ?: "")) {
+                    for (item in listing(svc.listDir(dir))) {
                         if (item.isDir) walk(item.path, depth + 1) else out += item
                     }
                 }
@@ -567,7 +576,7 @@ object ShizukuBridge {
             val out = if (dstIsSaf) SafAndroidOverrides.openOutputStream(dstPath)
             else if (isProtectedAndroidDir(dstPath)) openOutputStream(dstPath)
             else File(dstPath).apply { parentFile?.mkdirs() }.outputStream()
-            inp.use { i -> out.use { o -> i.copyTo(o, 128 * 1024) } }
+            inp.use { i -> out.commitOnSuccess { o -> i.copyTo(o, 128 * 1024) } }
         }
         if (deleteSrc) {
             if (srcIsSaf) SafAndroidOverrides.delete(srcPath)
@@ -618,7 +627,7 @@ object ShizukuBridge {
             }
             withShellBackend(
                 onBuiltIn = { it.search(rootPath, query, maxResults) },
-                onShizuku = { svc -> parseListingLines(svc.searchDir(rootPath, query, maxResults) ?: "") },
+                onShizuku = { svc -> listing(svc.searchDir(rootPath, query, maxResults)) },
             )
         }
 

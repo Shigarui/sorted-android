@@ -13,9 +13,17 @@ object RuleSafety {
     private val LOCAL_ROOT = Regex("""^(/|/sdcard|/storage|/storage/emulated|/storage/emulated/\d+|/storage/[^/]+|/mnt/media_rw/[^/]+)$""")
 
     fun isStorageRoot(type: StorageType, path: String): Boolean {
-        val p = SortRuleEntity.normalizeKeyPath(type, path).ifEmpty { "/" }
+        val raw = SortRuleEntity.normalizeKeyPath(type, path)
+        if (type == StorageType.SAF) return raw.substringAfterLast(':').isBlank() || raw.endsWith("%3A", true)
+        val parts = mutableListOf<String>()
+        for (part in raw.split('/')) when (part) {
+            "", "." -> Unit
+            ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+            else -> parts.add(part)
+        }
+        val p = "/" + parts.joinToString("/")
         return when (type) {
-            StorageType.LOCAL -> LOCAL_ROOT.matches(p)
+            StorageType.LOCAL -> LOCAL_ROOT.matches(p) || p == "/storage/self/primary"
             StorageType.NAS_WEBDAV -> p == "/"
             StorageType.REMOTE -> p.trim('/').split('/').filter { it.isNotEmpty() }.size <= 1 // "/" or "/<connection>"
             StorageType.SAF -> false // a picked folder: can't tell, and it is the user's own pick
@@ -24,7 +32,11 @@ object RuleSafety {
 
     /** Why this rule may not be saved or run, or null when it's fine. */
     fun problem(rule: SortRuleEntity): String? =
-        if (rule.ruleAction == RuleAction.DELETE && rule.includeSubfolders && isStorageRoot(rule.srcStorage, rule.sourcePath)) {
+        if ((rule.dstStorage == StorageType.SAF && rule.ruleAction.needsDestination &&
+                (rule.srcStorage != StorageType.LOCAL || rule.ruleAction == RuleAction.SORT_GAMES)) ||
+            (rule.srcStorage == StorageType.SAF && rule.ruleAction in setOf(RuleAction.EXTRACT, RuleAction.SORT_GAMES))) {
+            "Choose a local folder or connection for this rule. Android document folders cannot perform this operation."
+        } else if (rule.ruleAction == RuleAction.DELETE && rule.includeSubfolders && isStorageRoot(rule.srcStorage, rule.sourcePath)) {
             "A Delete rule with subfolders can't start at the top of a drive. Pick a folder inside it."
         } else {
             null

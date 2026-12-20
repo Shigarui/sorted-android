@@ -347,8 +347,8 @@ object LocalStorage {
         if (dst.exists()) {
             // Overwrite: never delete what's there first. Files are swapped in one step; folders are merged.
             val result = when {
-                src.isDirectory && dst.isDirectory -> mergeInto(src, dst)
-                src.isFile && dst.isFile -> replaceFile(src, dst)
+                src.isDirectory && dst.isDirectory -> mergeInto(src, dst, onFileProgress, onKept)
+                src.isFile && dst.isFile -> replaceFile(src, dst, onFileProgress, onKept)
                 dst.isDirectory -> throw IOException("A folder named ${dst.name} is already there, so it wasn't replaced by a file")
                 else -> throw IOException("A file named ${dst.name} is already there, so it wasn't replaced by a folder")
             }
@@ -387,21 +387,23 @@ object LocalStorage {
     }
 
     /** Moves file [src] over file [dst]: an atomic rename on the same drive, else a staged copy, then removes [src]. */
-    private fun replaceFile(src: File, dst: File): File {
+    private fun replaceFile(src: File, dst: File, progress: ((Int, Int, Long, Long, String) -> Unit)?, kept: ((Int) -> Unit)?): File {
         val renamed = runCatching {
             Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }.isSuccess
         if (!renamed) {
             val was = MoveCleanup.Copied(src.absolutePath, src.length(), src.lastModified())
-            copyOneFile(src, dst) {}
-            removeMovedOriginals(MoveCleanup.Manifest().apply { files += was })
+            var sent = 0L
+            copyOneFile(src, dst) { chunk -> sent += chunk; progress?.invoke(0, 1, sent, was.size, src.name) }
+            val count = removeMovedOriginals(MoveCleanup.Manifest().apply { files += was })
+            if (count > 0) kept?.invoke(count)
         }
         return dst
     }
 
     /** Moves everything in folder [src] into the existing folder [dst], replacing same-named files one by one. */
-    private fun mergeInto(src: File, dst: File): File {
-        for (child in strictList(src)) moveLocal(child.path, dst.path, ConflictPolicy.OVERWRITE)
+    private fun mergeInto(src: File, dst: File, progress: ((Int, Int, Long, Long, String) -> Unit)?, kept: ((Int) -> Unit)?): File {
+        for (child in strictList(src)) moveLocal(child.path, dst.path, ConflictPolicy.OVERWRITE, progress, kept)
         if (src.list()?.isEmpty() == true) src.delete()
         return dst
     }
@@ -501,6 +503,11 @@ object LocalStorage {
         walk(root, 0)
         return files to bytes
     }
+
+    fun needsStaging(ctx: Context, entry: FileEntry): Boolean = try {
+        FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(entry.path))
+        false
+    } catch (_: IllegalArgumentException) { true }
 
     fun openLocalFile(ctx: Context, entry: FileEntry) {
         val file = File(entry.path)

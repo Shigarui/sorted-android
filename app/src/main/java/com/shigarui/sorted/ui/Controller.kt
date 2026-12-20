@@ -79,6 +79,7 @@ object Controller {
 
     /** Keys whose press we used, so their release (and any system fallback) is swallowed too. */
     private val swallowed = HashSet<Int>()
+    fun clearPressed() { swallowed.clear() }
 
     /** Returns true when the event was used (MainActivity then stops it). */
     fun onKey(e: KeyEvent): Boolean {
@@ -91,6 +92,7 @@ object Controller {
             if (repeats(cmd)) _commands.tryEmit(cmd)
             return true
         }
+        swallowed.remove(e.keyCode)
         val used = send(cmd)
         if (used) swallowed += e.keyCode
         return used
