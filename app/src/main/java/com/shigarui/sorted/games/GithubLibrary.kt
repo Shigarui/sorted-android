@@ -16,6 +16,19 @@ internal object GithubLibrary {
     fun username(raw: String): String? = raw.trim().removePrefix("@")
         .takeIf { it.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")) && "--" !in it }
 
+    private val camelBreak = Regex("([a-z0-9])([A-Z])")
+    private val nonWord = Regex("[^a-z0-9]+")
+    private val androidWord = Regex(" android (?!x(?:86|64)? )")
+
+    /**
+     * "Android" as a whole word in the repository name (camelCase split, so NowInAndroid counts), description or
+     * topics. The owner is ignored, and AndroidX or Android-x86 (androidx, AndroidX, android-x, android-x86) do not count.
+     */
+    fun androidHint(fullName: String, description: String, topics: String): Boolean {
+        val text = "${fullName.substringAfter('/')} $description $topics".replace(camelBreak,"$1 $2")
+        return androidWord.containsMatchIn(" " + text.lowercase().replace(nonWord," ") + " ")
+    }
+
     fun selection(ids: Collection<String>) = JSONArray().apply {
         for (id in ids) put(JSONObject().put("url",id).put("channel","Stable"))
     }.toString()
@@ -77,8 +90,8 @@ internal object GithubLibrary {
                 val row = rows.getJSONObject(i)
                 val id = row.optString("full_name").lowercase()
                 if (row.optBoolean("private") || AppFeeds.repo(id) != id) continue
-                val android = "android" in id || row.optString("description").contains("android",true) ||
-                    row.optJSONArray("topics")?.toString()?.contains("android",true) == true
+                val android = androidHint(row.optString("full_name"),row.optString("description"),
+                    row.optJSONArray("topics")?.toString().orEmpty())
                 val old = projects[id]
                 val gaming = GamingHints.labels(id,row.optString("description"),row.optJSONArray("topics")?.toString().orEmpty())
                 projects[id] = Project(id,owned || old?.owned == true,!owned || old?.starred == true,

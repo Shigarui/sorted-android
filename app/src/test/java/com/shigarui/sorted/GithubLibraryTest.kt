@@ -88,6 +88,27 @@ class GithubLibraryTest {
         assertEquals(setOf("Ports & recompilations"),GamingHints.labels("a/game","Port to Android of a classic",""))
     }
 
+    @Test fun androidHintNeedsWholeWord() {
+        for ((name, text, topics) in listOf(Triple("androidx/androidx","Jetpack extension libraries",""),
+            Triple("a/androidx-media","","[\"androidx\"]"), Triple("a/AndroidX-Compose","",""), Triple("a/android-x86","Run it on your PC",""),
+            Triple("a/tools","Built on AndroidX and android-x86_64",""), Triple("android/platform-tools","",""),
+            Triple("a/androidtools","",""), Triple("a/app","Uses androidx.core","[\"androidx-compose\"]"))) {
+            assertFalse("$name $text $topics",GithubLibrary.androidHint(name,text,topics))
+        }
+        for ((name, text, topics) in listOf(Triple("a/dolphin-android","",""), Triple("a/NowInAndroid","",""),
+            Triple("a/AndroidTV-launcher","",""), Triple("a/x","An Android app",""), Triple("a/x","","[\"android-emulator\"]"),
+            Triple("retroarch/android","",""), Triple("a/x","Port for Android 14 handhelds",""), Triple("a/x","AndroidX free, plain Android",""))) {
+            assertTrue("$name $text $topics",GithubLibrary.androidHint(name,text,topics))
+        }
+    }
+
+    @Test fun androidxRowsLoadWithoutAndroidHint() = runTest {
+        val client = fake(intArrayOf(0)) { req, _ ->
+            Triple(200,if (req.url.encodedPath.endsWith("/repos")) """[{"full_name":"a/AndroidX-Media","topics":["androidx"]},{"full_name":"a/Melon-Android"}]""" else "[]",emptyMap())
+        }
+        assertEquals(listOf("a/androidx-media" to false,"a/melon-android" to true),GithubLibrary.load("a",client).rows.map { it.id to it.android })
+    }
+
     private val page = """[{"full_name":"a/one"}]"""
 
     @Test fun oversizedPageHasClearMessage() {
