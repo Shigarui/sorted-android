@@ -106,17 +106,17 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
 
 /** Game tools for one folder on phone storage, an SD card or a USB drive (opened from the + menu). */
 @Composable
-fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit) {
-    var tool by remember { mutableStateOf<GameTool?>(null) }
+fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit, updatesOnly: Boolean = false) {
+    var tool by remember { mutableStateOf<GameTool?>(if (updatesOnly) GameTool.UPDATES else null) }
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }
-    Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (updatesOnly || tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                if (!updatesOnly && tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(tool?.title ?: "Game tools", style = MaterialTheme.typography.titleLarge)
                     Text(if (tool == GameTool.UPDATES) "GitHub · Stable, Beta and Nightly" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)

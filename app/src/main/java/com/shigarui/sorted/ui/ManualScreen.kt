@@ -381,6 +381,14 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
+                    "Background checks and app notifications",
+                    "In Game Tools → App Updates, open Background checks. Pick 6, 12 or 24 hours. Unmetered only restricts scheduled checks. Checks are off by default and fetch GitHub release information only. Android may run the first check immediately and delay later ones. Enable notifications in Android to receive one grouped alert for new APK releases. Tap the alert to review. Mark seen to suppress a release. Identical alerts are suppressed even for a nightly tag, but replacing its APK may trigger a new alert.",
+                ),
+                ManualEntry(
+                    "Bulk app updates",
+                    "Check all to refresh your watch list. Bulk update reviews the available results. Check the suggested APK for each repository. Unmatched packages may be new installations. Choose ambiguous variants yourself. Review selected shows filenames and combined size. Queue downloads to run them in order. Use the Files transfer banner to pause or cancel. Return to App Updates → Review downloads to approve each verified APK with Android. A checked release can still be incompatible. No silent installs.",
+                ),
+                ManualEntry(
                     "App Updates · GitHub release watches",
                     "Choose App Updates in Game Tools. Add up to 50 public GitHub repositories via owner/repo, links or an Obtainium JSON file. Review first. Only addresses import. Choose a channel per repository. Stable uses the latest GitHub release. Beta looks for non-nightly prereleases and Nightly looks for nightly names or tags among 20 recent releases. Check contacts GitHub. Details suggests a device-compatible APK by filename when unambiguous. Choose Download and verify. Manage it in the Files queue, then return to App Updates for review. Standalone APKs up to 2 GiB only. Android confirms installation. Staged reviews last for this app session. Installed versions appear once the package is known and visible. For a first install, compare the signer SHA-256 with the publisher independently. Approval remembers the signer even if you cancel Android’s prompt. Stop tracking keeps this protection. Different signers, package changes, same versions and downgrades are blocked.",
                 ),

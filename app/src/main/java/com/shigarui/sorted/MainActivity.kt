@@ -109,6 +109,7 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var openUpdates by mutableStateOf(false)
     private val notificationPermission =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
@@ -129,10 +130,14 @@ class MainActivity : ComponentActivity() {
             openStartFolders()
             handleLink(intent)
         }
+        openUpdates = savedInstanceState?.getBoolean("updatesOpen") ?: (intent.action == com.shigarui.sorted.data.WatchChecks.OPEN)
         setContent {
             SortedTheme(frosted = App.prefs.frosted) {
                 GradientBackground {
                     Root()
+                    if (openUpdates) com.shigarui.sorted.ui.GameToolsDialog(
+                        folder = "", onDisc = {}, onDismiss = { openUpdates = false }, updatesOnly = true
+                    )
                 }
             }
         }
@@ -177,9 +182,15 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        outState.putBoolean("updatesOpen", openUpdates)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == com.shigarui.sorted.data.WatchChecks.OPEN) openUpdates = true
         handleLink(intent)
     }
 

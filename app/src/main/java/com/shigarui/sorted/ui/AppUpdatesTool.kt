@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.games.AppFeeds
 import com.shigarui.sorted.games.UpdatePolicy
+import com.shigarui.sorted.games.UpdateBatch
+import com.shigarui.sorted.data.WatchChecks
 import com.shigarui.sorted.storage.AppUpdates
 import com.shigarui.sorted.storage.ApkInstaller
 import com.shigarui.sorted.storage.TransferManager
@@ -50,11 +52,41 @@ internal fun AppUpdatesTool() {
     var preview by remember { mutableStateOf<AppFeeds.Preview?>(null) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val seen = remember { mutableStateMapOf<String, Long>() }
+    val seen = remember { mutableStateMapOf<String, String>() }
+    val revision by WatchChecks.revision.collectAsState()
+    var batch by remember { mutableStateOf<List<BatchOption>?>(null) }
+    var readyOnly by remember { mutableStateOf(false) }
     val results = remember { mutableStateMapOf<String, AppFeeds.Release>() }
     val errors = remember { mutableStateMapOf<String, String>() }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    LaunchedEffect(revision) {
+        repos.forEach { id ->
+            WatchChecks.cached(prefs, id)?.let { results[id] = it }
+            val failure = prefs.getString("failure:$id", null)
+            if (failure == null) errors.remove(id) else errors[id] = failure
+        }
+    }
+    fun reviewBatch() {
+        val abis = android.os.Build.SUPPORTED_ABIS.toList()
+        val options = repos.mapNotNull { id ->
+            val release = results[id] ?: return@mapNotNull null
+            if (id in errors || release.files.isEmpty() || staged[id]?.ready != null ||
+                transfers.any { it.title == "App update · $id" }) return@mapNotNull null
+            val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
+            val proposed = UpdateBatch.choose(release, abis, null)
+            val note = when {
+                UpdateBatch.notNewer(release.tag, current?.version) -> "Installed version appears equal or newer"
+                UpdateBatch.key(release) == prefs.getString("seen:$id", null) -> "Already marked seen"
+                proposed == null -> "Choose a compatible build"
+                else -> null
+            }
+            BatchOption(id, release, if (note == null) proposed else null,
+                note ?: current?.let { "Installed · " + it.version } ?: "No matched install · review before downloading")
+        }
+        if (options.isEmpty()) message = "No eligible APKs. Check releases, queued jobs and staged downloads."
+        else batch = options
+    }
     fun save(ids: Collection<String>) {
         repos = ids.toSortedSet()
         prefs.edit().putStringSet("repos", repos).apply()
@@ -77,7 +109,7 @@ internal fun AppUpdatesTool() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && uri.scheme == "content") review { checkNotNull(ctx.contentResolver.openInputStream(uri)).use(AppFeeds::readBounded) }
     }
-    fun check(ids: List<String>) {
+    fun check(ids: List<String>, bulk: Boolean = false) {
         busy = true
         scope.launch {
             try {
@@ -85,25 +117,42 @@ internal fun AppUpdatesTool() {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
                         val selected = channel(id)
-                        results[id] = withContext(Dispatchers.IO) { AppFeeds.latest(id, selected) }
+                        results[id] = WatchChecks.check(prefs, id, selected)
                         errors.remove(id)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: AppFeeds.CheckError) {
                         errors[id] = e.reason
+                        prefs.edit().putString("failure:$id", e.reason).apply()
                         if (e.stop) {
                             message = "Stopped after ${i + 1} checks. ${e.reason}"
                             return@launch
                         }
                     } catch (_: Exception) {
                         errors[id] = "Could not read release. Check connection or try later."
+                        prefs.edit().putString("failure:$id", errors[id]).apply()
                     }
                 }
                 message = "Checked ${ids.size} · ${ids.count { it in errors }} unavailable"
+                if (bulk) reviewBatch()
             } finally { busy = false }
         }
     }
 
+    batch?.let { rows ->
+        BatchReview(rows, repos.size - rows.size, close = { batch = null }) { jobs ->
+            val valid = jobs.filter { job ->
+                transfers.none { it.title == "App update · " + job.repo } && staged[job.repo]?.ready == null &&
+                    results[job.repo]?.files?.contains(job.asset) == true && job.repo !in errors
+            }
+            if (valid.size == jobs.size) {
+                TransferManager.enqueueUpdates(ctx, valid)
+                message = "Queued ${valid.size} downloads. Return here to approve each verified APK."
+            } else message = "Releases or queue changed. Please review again."
+            batch = null
+        }
+        return
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -116,6 +165,14 @@ internal fun AppUpdatesTool() {
                 }) { Text(if (adding) "Back to list" else "Add / import") }
                 if (!adding) {
                     Button(enabled = !busy && repos.isNotEmpty(), onClick = { check(repos.toList()) }) { Text("Check all") }
+                    TextButton(enabled = !busy && repos.isNotEmpty(), onClick = {
+                        val missing = repos.filter { it !in results }
+                        if (missing.isEmpty()) reviewBatch() else check(missing, true)
+                    }) { Text(if (repos.any { it !in results }) "Check & bulk update" else "Bulk update") }
+                    val count = staged.count { it.key in repos && it.value.ready != null }
+                    if (count > 0 || readyOnly) TextButton(onClick = { readyOnly = !readyOnly }) {
+                        Text(if (readyOnly) "Show all" else "Review downloads ($count)")
+                    }
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -153,10 +210,11 @@ internal fun AppUpdatesTool() {
             }
         } else {
             item {
+                CheckSettings(refresh)
                 Text("Check GitHub, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)
                 if (repos.isEmpty()) TextButton(onClick = { save(listOf("shigarui/sorted-android")) }) { Text("Track Sorted") }
             }
-            items(repos.toList(), key = { it }) { id ->
+            items(repos.filter { !readyOnly || staged[it]?.ready != null }, key = { it }) { id ->
                 var expanded by remember { mutableStateOf(false) }
                 var removing by remember { mutableStateOf(false) }
                 val release = results[id]
@@ -167,7 +225,7 @@ internal fun AppUpdatesTool() {
                 val current = remember(id, ready, refresh, release) {
                     AppUpdates.installed(ctx, ready?.identity?.pkg ?: AppUpdates.expected(ctx, id))
                 }
-                val previous = seen[id] ?: prefs.getLong(id, -1)
+                val previous = seen[id] ?: prefs.getString("seen:$id", null)
                 HorizontalDivider()
                 Text(id, color = Pal.Text, style = MaterialTheme.typography.titleMedium)
                 if (current != null) Text("Installed · ${current.pkg} · ${current.version} (${current.code})", color = Pal.Text)
@@ -176,8 +234,8 @@ internal fun AppUpdatesTool() {
                 errors[id]?.let { Text(it, color = Pal.Coral) }
                 if (release != null) {
                     val status = when (previous) {
-                        -1L -> "First check"
-                        release.id -> "Seen"
+                        null -> "Release"
+                        remember(release) { UpdateBatch.key(release) } -> "Seen"
                         else -> "Release changed"
                     }
                     Text("$status · ${release.tag} · ${release.apks.size} APKs", color = Pal.Mint)
@@ -185,6 +243,7 @@ internal fun AppUpdatesTool() {
                 FlowRow {
                     TextButton(enabled = !locked, onClick = {
                         val next = AppFeeds.Channel.entries[(channel(id).ordinal + 1) % AppFeeds.Channel.entries.size]
+                        WatchChecks.forget(prefs, id)
                         channels[id] = next
                         prefs.edit().putString("channel:$id", next.name).remove(id).apply()
                         results.remove(id)
@@ -199,6 +258,7 @@ internal fun AppUpdatesTool() {
                     if (removing) TextButton(enabled = !locked, onClick = {
                         save(repos - id)
                         prefs.edit().remove(id).remove("channel:$id").apply()
+                        WatchChecks.forget(prefs, id)
                         channels.remove(id)
                         AppUpdates.clear(id)
                         errors.remove(id)
@@ -235,8 +295,9 @@ internal fun AppUpdatesTool() {
                                 .onFailure { message = "No browser available" }
                         }) { Text("Open on GitHub") }
                         TextButton(onClick = {
-                            seen[id] = release.id
-                            prefs.edit().putLong(id, release.id).apply()
+                            val key = UpdateBatch.key(release)
+                            seen[id] = key
+                            prefs.edit().putString("seen:$id", key).remove(id).apply()
                             expanded = false
                         }) { Text("Mark seen") }
                     }

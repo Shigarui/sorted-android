@@ -1,0 +1,141 @@
+package com.shigarui.sorted.data
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.core.app.NotificationCompat
+import androidx.work.*
+import com.shigarui.sorted.MainActivity
+import com.shigarui.sorted.R
+import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.UpdateBatch
+import com.shigarui.sorted.storage.AppUpdates
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.TimeUnit
+
+internal object WatchChecks {
+    const val OPEN = "com.shigarui.sorted.OPEN_APP_UPDATES"
+    const val CHANNEL = "release_checks"
+    private const val WORK = "sorted-release-checks"
+    private const val NOTICE = 12085
+    private val lock = Mutex()
+    val revision = MutableStateFlow(0)
+
+    fun prefs(ctx: Context) = ctx.getSharedPreferences("app_watches", Context.MODE_PRIVATE)
+    fun schedule(ctx: Context, hours: Int, unmetered: Boolean) {
+        val prefs = prefs(ctx)
+        prefs.edit().putInt("hours", hours).putBoolean("unmetered", unmetered).apply()
+        val wm = WorkManager.getInstance(ctx)
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        if (hours == 0) {
+            wm.cancelUniqueWork(WORK)
+            manager.cancel(NOTICE)
+        } else {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "App release alerts", NotificationManager.IMPORTANCE_DEFAULT))
+            val network = if (unmetered) NetworkType.UNMETERED else NetworkType.CONNECTED
+            val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(hours.toLong(), TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build()).build()
+            wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request)
+        }
+        revision.update { it + 1 }
+    }
+
+    fun channel(p: SharedPreferences, id: String) =
+        AppFeeds.Channel.entries.firstOrNull { it.name == p.getString("channel:$id", null) } ?: AppFeeds.Channel.Stable
+
+    fun cached(p: SharedPreferences, id: String): AppFeeds.Release? =
+        p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
+
+    fun forget(p: SharedPreferences, id: String) {
+        p.edit().remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
+    }
+
+    suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel): AppFeeds.Release =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val result = AppFeeds.latest(id, channel)
+                ensureActive()
+                if (id in p.getStringSet("repos", emptySet()).orEmpty() && channel(p, id) == channel) {
+                    val json = UpdateBatch.encode(result)
+                    val edit = p.edit().remove("failure:$id")
+                    if (json.length <= 32768) edit.putString("release:$id", json) else edit.remove("release:$id")
+                    if (p.getLong(id, -1) == result.id && !p.contains("seen:$id"))
+                        edit.putString("seen:$id", UpdateBatch.key(result))
+                    edit.apply()
+                }
+                result
+            }
+        }
+
+    fun notifications(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        return nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun notify(ctx: Context, pending: Map<String, String>) {
+        val p = prefs(ctx)
+        if (pending.isEmpty() || !notifications(ctx) || p.getInt("hours", 0) == 0) return
+        val intent = Intent(ctx, MainActivity::class.java).setAction(OPEN)
+        val tap = PendingIntent.getActivity(ctx, NOTICE, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val summary = pending.keys.take(4).joinToString(", ") { it.substringAfter('/') }
+        val label = if (pending.size == 1) "1 release" else "${pending.size} releases"
+        val note = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("App Updates · $label to review")
+            .setContentText(summary).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(tap).setAutoCancel(true).build()
+        try {
+            ctx.getSystemService(NotificationManager::class.java).notify(NOTICE, note)
+            val edit = p.edit()
+            pending.forEach { (id, key) -> edit.putString("alert:$id", key) }
+            edit.apply()
+        } catch (_: SecurityException) { /* Permission changed during the check. */ }
+    }
+}
+
+class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val ctx = applicationContext
+        val p = WatchChecks.prefs(ctx)
+        val ids = p.getStringSet("repos", emptySet()).orEmpty().sorted()
+        val alerts = linkedMapOf<String, String>()
+        var count = 0
+        var failed = 0
+        for (id in ids) {
+            ensureActive()
+            if (p.getInt("hours", 0) == 0) return@withContext Result.success()
+            val channel = WatchChecks.channel(p, id)
+            try {
+                val r = WatchChecks.check(p, id, channel)
+                val current = AppUpdates.installed(ctx, AppUpdates.expected(ctx, id))
+                val key = UpdateBatch.key(r)
+                if (r.files.isNotEmpty() && UpdateBatch.alert(key, p.getString("seen:$id", null),
+                        p.getString("alert:$id", null), r.tag, current?.version)) alerts[id] = key
+                count++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed++
+                p.edit().putString("failure:$id", (e as? AppFeeds.CheckError)?.reason ?: "Background check failed").apply()
+                if (e is AppFeeds.CheckError && e.stop) break
+            }
+        }
+        ensureActive()
+        val remaining = p.getStringSet("repos", emptySet()).orEmpty()
+        WatchChecks.notify(ctx, alerts.filter { (id, key) ->
+            id in remaining && p.getString("seen:$id", null) != key &&
+                WatchChecks.cached(p, id)?.let { UpdateBatch.key(it) } == key
+        })
+        p.edit().putLong("lastCheck", System.currentTimeMillis())
+            .putString("lastResult", "$count checked · $failed failed · ${ids.size - count - failed} skipped").apply()
+        WatchChecks.revision.update { it + 1 }
+        Result.success()
+    }
+}

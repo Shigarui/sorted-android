@@ -142,6 +142,12 @@ object TransferManager {
         }
     }
 
+    internal fun enqueueUpdates(ctx: Context, jobs: List<UpdateJob>) {
+        if (jobs.isEmpty()) return
+        queue.enqueue(jobs.map { workFor(it, ctx.applicationContext) })
+        startServiceSafely(ctx, null)
+    }
+
     fun enqueue(ctx: Context, request: TransferJob) {
         if (request is TransferJobRequest && request.files.isEmpty()) return
         // Each selected source is independently controllable. Archives remain atomic jobs.

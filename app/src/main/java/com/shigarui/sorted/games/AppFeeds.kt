@@ -70,28 +70,28 @@ internal object AppFeeds {
     }
 
     enum class Channel { Stable, Beta, Nightly }
-    data class Asset(val name: String, val url: String, val size: Long, val digest: String)
+    data class Asset(val name: String, val url: String, val size: Long, val digest: String, val assetId: Long = 0)
     data class Release(val id: Long, val tag: String, val files: List<Asset>, val notes: String) {
         val apks get() = files.map { it.name }
     }
 
-    fun parse(raw: String, channel: Channel = Channel.Stable): Release {
+    fun parse(raw: String, channel: Channel = Channel.Stable, cached: Boolean = false): Release {
         val choices = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONArray().put(JSONObject(raw))
         val root = (0 until choices.length()).asSequence().map { choices.getJSONObject(it) }.firstOrNull { item ->
             val title = (item.optString("tag_name") + " " + item.optString("name")).lowercase()
             val nightly = "nightly" in title || "nightlies" in title
-            !item.optBoolean("draft") && when (channel) {
+            !item.optBoolean("draft") && (cached || when (channel) {
                 Channel.Stable -> !item.optBoolean("prerelease") && !nightly
                 Channel.Beta -> item.optBoolean("prerelease") && !nightly
                 Channel.Nightly -> nightly
-            }
+            })
         } ?: throw CheckError("No matching release in recent results")
         val assets = root.getJSONArray("assets")
         return Release(root.getLong("id"), root.getString("tag_name").take(100),
             (0 until assets.length()).map { assets.getJSONObject(it) }
                 .filter { it.getString("name").endsWith(".apk", ignoreCase = true) }
                 .map { Asset(it.getString("name"), it.optString("browser_download_url"), it.optLong("size"),
-                    if (it.isNull("digest")) "" else it.optString("digest")) },
+                    if (it.isNull("digest")) "" else it.optString("digest"), it.optLong("id")) },
             if (root.isNull("body")) "" else root.optString("body").take(1200))
     }
 
