@@ -49,6 +49,8 @@ internal fun AppUpdatesTool() {
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
+    var github by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf(prefs.getString("githubProfile",null).orEmpty()) }
     var directory by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
@@ -168,6 +170,14 @@ internal fun AppUpdatesTool() {
         return
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (github) GithubPicker(username, {
+        username = it
+        prefs.edit().putString("githubProfile",it.ifEmpty { null }).apply()
+    },repos.associateWith { channel(it) }, { json ->
+        github = false
+        preview = null
+        review { json }
+    }) { github = false }
     if (directory) EmulatorDirectory(repos, { id ->
         save(repos + id)
         readyOnly = false
@@ -228,6 +238,9 @@ internal fun AppUpdatesTool() {
         }
         if (adding) {
             item {
+                Button(enabled = !busy && repos.size < AppFeeds.LIMIT, onClick = { github = true }) {
+                    Text(if (repos.size >= AppFeeds.LIMIT) "Watch list full" else "Import from GitHub")
+                }
                 Text("Quick add", style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ReleaseSources.presets.forEach { id ->

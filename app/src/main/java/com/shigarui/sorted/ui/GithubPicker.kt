@@ -1,0 +1,110 @@
+package com.shigarui.sorted.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.shigarui.sorted.games.AppFeeds
+import com.shigarui.sorted.games.GithubLibrary
+import com.shigarui.sorted.games.WatchImport
+import kotlinx.coroutines.*
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
+                          watches: Map<String,AppFeeds.Channel>, preview: (String) -> Unit, close: () -> Unit) {
+    var input by remember { mutableStateOf(saved) }
+    var keep by remember { mutableStateOf(saved.isNotEmpty()) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var projects by remember { mutableStateOf<List<GithubLibrary.Project>?>(null) }
+    val scope = rememberCoroutineScope()
+    val selected = remember { mutableStateMapOf<String,Boolean>() }
+    var search by remember { mutableStateOf("") }
+    var source by remember { mutableIntStateOf(0) }
+    var android by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf(false) }
+    val room = (AppFeeds.LIMIT - watches.size).coerceAtLeast(0)
+    WatchPanel("GitHub · Public projects", close) {
+        val rows = projects
+        if (rows == null) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    Text("Browse public repositories and stars. No sign-in. Up to 1,000 of each.", color = Pal.Text)
+                    OutlinedTextField(input, { input = it.take(64); error = "" }, singleLine = true,
+                        enabled = !busy, modifier = Modifier.fillMaxWidth().stickField(), label = { Text("GitHub username") })
+                    FlowRow {
+                        FilterChip(keep, { keep = !keep }, enabled = !busy, label = { Text("Remember username") })
+                        if (saved.isNotEmpty()) TextButton(enabled = !busy, onClick = {
+                            rememberUser(""); input = ""; keep = false
+                        }) { Text("Forget") }
+                        val user = GithubLibrary.username(input)
+                        Button(enabled = !busy && user != null, onClick = {
+                            val name = checkNotNull(user)
+                            busy = true
+                            error = ""
+                            scope.launch {
+                                try {
+                                    projects = GithubLibrary.load(name)
+                                    rememberUser(if (keep) name else "")
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: AppFeeds.CheckError) { error = e.reason }
+                                catch (_: Exception) { error = "Could not load GitHub. Check your connection and retry." }
+                                finally { busy = false }
+                            }
+                        }) { Text("Browse") }
+                    }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (error.isNotBlank()) Text(error,color = Pal.Gold)
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${selected.size} selected · $room slots · Stable",Modifier.weight(1f),color = Pal.Text)
+                Button(enabled = selected.isNotEmpty(), onClick = { preview(GithubLibrary.selection(selected.keys)) }) {
+                    Text("Preview")
+                }
+            }
+            val visible = rows.filter {
+                (source == 0 || (source == 1 && it.owned) || (source == 2 && it.starred)) &&
+                    (!android || it.android) && (!checked || it.id in selected) && it.id.contains(search.trim(),true)
+            }
+            LazyColumn {
+                item {
+                    OutlinedTextField(search,{ search = it },singleLine = true,modifier = Modifier.fillMaxWidth().stickField(),
+                        label = { Text("Search owner or project") })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("All","Owned","Starred").forEachIndexed { i, label ->
+                            FilterChip(source == i,{ source = i },label = { Text(label) })
+                        }
+                        FilterChip(android,{ android = !android },label = { Text("Android hints") })
+                        FilterChip(checked,{ checked = !checked },label = { Text("Selected") })
+                    }
+                    Text("${visible.size} projects · Android hints use descriptions and topics. APK availability is checked later.",color = Pal.Silver)
+                }
+                items(visible,key = { it.id }) { row ->
+                    val watched = WatchImport.slot(row.id,AppFeeds.Channel.Stable,watches) == null
+                    val picked = row.id in selected
+                    val enabled = !watched && (picked || selected.size < room)
+                    Row(Modifier.fillMaxWidth().toggleable(picked || watched, enabled, Role.Checkbox) {
+                        if (it) selected[row.id] = true else selected.remove(row.id)
+                    }.padding(vertical = 6.dp),verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(picked || watched,null,enabled = enabled)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(row.id,color = Pal.Text)
+                            Text(listOfNotNull(if (row.owned) "Owned" else null,if (row.starred) "Starred" else null,
+                                if (row.fork) "Fork" else null,if (row.archived) "Archived" else null,
+                                if (watched) "Already watched" else null).joinToString(" · "),color = Pal.Silver)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

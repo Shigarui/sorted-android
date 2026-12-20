@@ -25,7 +25,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-private fun WatchPanel(title: String, close: () -> Unit, body: @Composable () -> Unit) {
+internal fun WatchPanel(title: String, close: () -> Unit, body: @Composable () -> Unit) {
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
