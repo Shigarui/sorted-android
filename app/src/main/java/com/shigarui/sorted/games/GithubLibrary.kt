@@ -19,8 +19,33 @@ internal object GithubLibrary {
         for (id in ids) put(JSONObject().put("url",id).put("channel","Stable"))
     }.toString()
 
-    suspend fun load(user: String, client: Call.Factory = ReleaseSources.baseClient): List<Project> = withContext(Dispatchers.IO) {
+    private const val CACHE_NANOS = 600_000_000_000L
+    private const val CACHE_USERS = 4
+    private class Cached(val time: Long, val rows: List<Project>)
+    private val cache = LinkedHashMap<String, Cached>()
+
+    internal fun clearCache() = synchronized(cache) { cache.clear() }
+
+    /**
+     * One lookup costs up to 20 anonymous requests against GitHub's shared 60/hour limit, which App Updates also
+     * uses. Successful results are kept in memory for 10 minutes per username so Browse, back and retry reuse them.
+     * Failures and partial results are never cached.
+     */
+    suspend fun load(user: String, client: Call.Factory = ReleaseSources.baseClient,
+                     now: () -> Long = System::nanoTime): List<Project> {
         require(username(user) == user)
+        val key = user.lowercase()
+        synchronized(cache) { cache[key] }?.takeIf { now() - it.time in 0L until CACHE_NANOS }?.let { return it.rows }
+        val rows = fetch(user, client)
+        synchronized(cache) {
+            cache.remove(key)
+            cache[key] = Cached(now(), rows)
+            while (cache.size > CACHE_USERS) cache.remove(cache.keys.first())
+        }
+        return rows
+    }
+
+    private suspend fun fetch(user: String, client: Call.Factory): List<Project> = withContext(Dispatchers.IO) {
         val projects = linkedMapOf<String,Project>()
         for (kind in listOf("repos","starred")) {
             val owned = kind == "repos"
