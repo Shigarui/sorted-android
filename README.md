@@ -3,11 +3,24 @@
 [![Android Unit Tests](https://github.com/Shigarui/sorted-android/actions/workflows/ci.yml/badge.svg)](https://github.com/Shigarui/sorted-android/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**[Download Sorted 1.0.0 for Android](https://github.com/Shigarui/sorted-android/releases/download/v1.0.0/Sorted-1.0.0.apk)** · [Release notes and SHA-256](https://github.com/Shigarui/sorted-android/releases/latest) · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md)
+**A controller-first file manager, sync tool and game library organizer for Android.** Browse your microSD card in one pane and your NAS in the other. Turn a folder of BIN/CUE tracks into a verified CHD, match a game to its saves, or teach Sorted where your next download belongs.
 
-Sorted is a file manager for Android handhelds, phones and tablets. Browse two folders side by side, move files between devices, automate repetitive sorting and prepare disc images for your emulator. Use a controller or touch, and choose your own colors.
+**[Download the latest signed APK](https://github.com/Shigarui/sorted-android/releases/latest)** · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md) · [Full feature list](#feature-rundown)
+
+> **Which version am I looking at?** This page describes `main` (1.0.10). The reader, document conversion, controller shortcuts for Game Tools, streaming ROM fixes, cartridge batches and expandable queue were added after 1.0.4. Check the version on the release page before installing.
 
 ![Two local folders side by side on a handheld](docs/images/files.png)
+
+## What makes Sorted different
+
+| On your handheld | What you can do |
+| --- | --- |
+| **Keep games and saves together** | Match games against No-Intro and Redump catalogs. Rename related RetroArch saves, states and screenshots alongside games and update CUE sheets and M3U playlists. |
+| **Convert discs on the device** | Create, verify and extract supported CHD v5 images. Choose Fast, High or Maximum with LZMA and keep the original disc files. |
+| **Teach a folder a routine** | Describe a rule in plain English offline, browse for both folders and check the generated rule. Run it on demand, on a schedule or when a download finishes. Sync the rules as readable Markdown. |
+| **Let a small transfer jump the line** | Open the Files queue while a large archive is unpacking. Start a different job, then resume the extraction from its checkpoint. |
+| **Clean up a whole folder by example** | Pick an unwanted tag from a filename and let Sorted match variations. Preview every rename before applying it. |
+| **Make the interface yours** | Navigate with the sticks and buttons, switch to touch at any time and tune 15 theme colors. Generate a contrast-checked palette and undo it in one tap. |
 
 ## Get started
 
@@ -17,9 +30,11 @@ Sorted is a file manager for Android handhelds, phones and tablets. Browse two f
 
 If you installed a development build signed with a different certificate, export your settings and back up app data first. Android requires removing that build before installing this one. Removing the app clears its local data.
 
-## Two ways to organize a game library
+## Try it with your game library
 
 **Clean up names in bulk.** Mark local files, open **Y → Bulk rename** and pick a suggested fragment. For example, select `[Rev 2]`, enable **Vary numbers** and leave the replacement blank to remove tags like `[Rev 10]` too. Preview the changes and skip individual rows. Undo is available until you dismiss the result. Check external playlists and saves separately.
+
+**Open Game Tools.** In a local, SD card or USB folder, press **Select** or **R2** and choose **Game Tools**. On touch, tap **+ → Game tools**. The tools work on the current folder.
 
 **Prepare disc images.** Open **+ → Game tools → Disc tools · CHD** in a local folder, or press **Y** on an image. Choose a CUE for BIN tracks or select an ISO. Fast prioritizes speed, High tries stronger compression and Maximum also tries LZMA. Sorted verifies the new CHD and keeps the source files. Select an existing supported CHD to verify or extract it.
 
@@ -29,7 +44,14 @@ The screenshots show demonstration folders on an Android handheld. Games, saves 
 
 ## Feature Rundown
 
-### 1. Dual-Pane File Manager & Everyday QoL
+### 1. Files, transfers and documents
+
+- **Controller navigation** — Move with the D-pad or left stick. Jump by letter with the right stick in Files. In supported forms, move the right stick left or right to change fields and up or down to scroll.
+- **Expandable transfer queue** — Tap the Files banner or press **Select → Transfer queue**. See progress for each copy, move, ZIP creation, extraction, disc job and installer preparation. Android handles the final install prompt.
+- **Pause, Start now, Resume and Cancel** — Switch at the next safe checkpoint. Resume parked jobs manually. Jobs touching overlapping paths wait for each other. Cancelling one item leaves completed files in place. Pauses live in memory and long network pauses may time out. Game Tools batches have separate controls.
+- **Built-in PDF, TXT and Markdown reader** — Press **A** to open, **L/R** to turn pages, **X/Y** to adjust zoom or text size and **Select** to switch between rendered Markdown and source.
+- **Document conversion** — Press **R3** in the reader to save a copy in either of the other formats. Markdown appears first when available. Extracting PDF text requires Android 15+ and selectable text. Scanned pages need external OCR. PDF output is capped at 500 pages. Reader limits are 4 MiB and 100,000 lines for text and 128 MiB for PDFs copied into cache.
+
 - **Adaptive Dual-Pane Layout:** Side-by-side Pane 1 & Pane 2 on wide screens (`>=720dp`, e.g., landscape handhelds, tablets, unfolded foldables) plus a quick Pane 1/2 switcher and optional stacked split on compact screens.
 - **Drag-and-Drop & Cross-Storage Clipboard:** Drag files directly from one pane to the other (Copy/Move), or Cut/Copy and Paste across Local storage, SD cards, USB OTG drives, `/Android/data`, SAF folders, NAS, SFTP/FTP, and Cloud drives.
 - **Two-Zone Niagara Alphabet Wave Scroller:** Right-edge touch wave with floating `DIR` / `FILE` letter bubble, haptic ticks, proportional compaction for huge directories, and a **Folders first** toggle.
@@ -41,6 +63,8 @@ The screenshots show demonstration folders on an Android handheld. Games, saves 
 - **Shortcuts, Quick Settings Tile & Deep Links:** App icon shortcuts (*Search*, *Downloads*, *Sort now*, *Trash*), a **"Sort now"** Quick Settings tile, and `sorted://` deep links (`open`, `search`, `run-rules`, `trash`, `tab/...`; non-browsable so web pages cannot trigger them).
 
 ### 2. Auto-Sort Rules ("If That, Then This")
+- **Source and destination pickers** — Browse folders from the rule editor, including connected Google Drive folders, without typing paths.
+- **Auto-extract downloads** — Give each matching archive its own local folder. Skip existing folders or choose overwrite. Optionally remove the source archive and its RAR volumes after successful extraction. Both ends must be local.
 - **1-Tap Quick Rules:** Long-press any file to pre-fill a rule with its extension, source folder, and the other pane as destination.
 - **Offline Plain-Words Rule Builder:** Type plain English at the top of the rule editor (e.g. *"delete all files but leave folders and subfolders"*, *"move pdfs older than 30 days to Documents"*, *"extract zips and delete the archive"*) — parsed 100% on-device with zero external AI calls.
 - **Flexible Matching & Actions:** Match by extensions, file categories, name glob, regex (with live syntax check + filename tester + path matching via `/`), size range, and file age. Actions include **Move**, **Copy**, **Delete** (files only, with drive-root safety guards), **Extract** (with optional delete-after-extract + multi-part `.partN.rar` cleanup), and **Sort games**.
@@ -53,6 +77,9 @@ The screenshots show demonstration folders on an Android handheld. Games, saves 
 Accessible via **`+` -> Game tools...** (gamepad icon) inside any folder on internal storage, SD card, or USB OTG drive:
 - **34 Consoles Recognized (ES-DE Folder Names):** 25 cartridge systems (NES, FDS, SNES, N64, GB, GBC, GBA, NDS, Virtual Boy, Pokémon Mini, Mega Drive/Genesis, Master System, Game Gear, SG-1000, 32X, PC Engine, Atari 2600/7800/Lynx/Jaguar, ColecoVision, Neo Geo Pocket/Color, WonderSwan/Color) + 9 disc systems (PS1, PS2, PSP, Saturn, Mega-CD/Sega CD, Dreamcast, GameCube, Wii, PC Engine CD), with deep `.bin`/`.iso`/`.cue`/`.zip`/`.7z` content sniffing.
 - **No-Intro & Redump Fingerprint Renaming:** Matches games by single-pass CRC32/MD5/SHA-1 (full and headerless) against on-demand `libretro-database` `.dat` lists (60-day cache). Never overwrites existing files. Automatically renames matching **saves, save states, and screenshots** (next to the game AND inside RetroArch's `saves/`, `states/`, and `screenshots/` per-core subfolders), rewrites **`.cue` sheets**, and updates **`.m3u` playlists**.
+- **Compress all cartridges** — Review the scan, then create a separate verified ZIP or 7z for each eligible cartridge. Skip disc images, BIN/CUE sets, existing archives and existing outputs. Saves stay put. Keep originals or send them to Trash after verification.
+- **Trim all Nintendo DS images** — Review estimated savings before starting. Sorted checks the header CRC and padding, processes eligible images one at a time and verifies the results. Originals stay in Trash or beside the trimmed file as `.untrimmed` backups. Reclaim the space after testing your games and removing those backups.
+- **Streaming ROM fixes** — Process large supported cartridge images in chunks, lifting the former 128 MiB scan limit.
 - **CHD v5 Reading:** Pure-Kotlin CHD v5 reader (`cdlz`, `cdzl`, `lzma`, `zlib`, stored/repeated hunks + ECMA-130 P/Q ECC regeneration) unlocking RetroAchievements disc checks, Redump track-1 renaming, and instant header-SHA-1 duplicate matching directly on `.chd` files without needing `chdman`.
 - **Sort Into Console Folders (`Sort games` Rules):** Files ROMs and discs into ES-DE folders (`snes/`, `psx/`, `gba/`, `megadrive/`, etc.), moving `.cue` tracks and matching `.srm` saves alongside their games.
 - **Duplicates & 1G1R (ROM-Hack Safe):** Finds byte-identical copies (including differently compressed CHDs of the same disc) and reduces multi-region/revision sets to one best version using your preferred region priority. **ROM hacks, fan translations, patches, randomizers, Kaizo, and non-standard tags are never grouped or offered for removal**; multi-disc games and cross-console titles stay untouched.
@@ -67,14 +94,16 @@ Accessible via **`+` -> Game tools...** (gamepad icon) inside any folder on inte
   1. Permanent per-folder SAF `DocumentsProvider` overrides.
   2. Built-in Wireless ADB UID 2000 loopback helper (one-time 6-digit Wireless Debugging pair with mDNS auto-port, Keystore-encrypted RSA-2048 cert, optional `WRITE_SECURE_SETTINGS` silent post-reboot Wi-Fi reconnect).
   3. Optional Shizuku `UserService` fallback.
-- **Off-Heap Native Archive Engine:** Native C++ 7-Zip via `sevenzipjbinding` JNI extracts multi-gigabyte solid `.7z` and `.rar` archives outside the Java heap (preventing OOM crashes), with pure-Java fallback and TAR/GZ/BZ2/XZ browsing, Zip-Slip protection, and foreground-service progress + Cancel.
+- **Off-Heap Native Archive Engine:** Native C++ 7-Zip via `sevenzipjbinding` JNI extracts multi-gigabyte solid `.7z` and `.rar` archives outside the Java heap to reduce memory pressure, with pure-Java fallback and TAR/GZ/BZ2/XZ browsing, Zip-Slip protection, and foreground-service progress + Cancel.
 - **NAS, Remote Servers & Cloud Drives:**
   - **Synology / NAS WebDAV** with parallel LAN + Tailscale URL auto-selection, Basic/Digest auth, CPU & low-latency Wi-Fi locks, and optional 25s background heartbeat.
   - **Saved Connections:** Unlimited SFTP (host-key TOFU pinning, password or RSA/ECDSA keys), FTP/FTPS, custom WebDAV, **Google Drive**, **Dropbox**, and **OneDrive** (setup guide in [docs/cloud-setup.md](docs/cloud-setup.md)).
 
 ### 5. Security, Diagnostics & Customizable Themes
+- **Android/data backup and restore** — Export selected app folders to a ZIP in Downloads or upload dated backups to Google Drive, Dropbox or OneDrive. Schedule daily or weekly uploads, set an optional expiry and protect a minimum number of recent cloud copies. Restore from a ZIP on a device with the required folder access. **Backup ZIPs are unencrypted.** Keep them private.
+- **Settings migration** — Export and import settings and rules, or schedule automatic settings backups with a retention limit. Re-enter credentials and grant folder permissions again on the new device. Exports can include paths and server addresses.
 - **Zero-Plaintext Secret Storage:** NAS passwords, SFTP keys/passphrases, cloud refresh tokens, RetroAchievements API keys, and Wireless ADB private keys are encrypted with **Android Keystore AES-256-GCM** and scrubbed from logs, Markdown sync, and Diagnostics exports.
-- **Built-In 10-Chapter Searchable User Manual** (including runtime Signing SHA-1 copy for Google Drive setup and in-app **Credits & Open-Source Licenses**) & rolling 512 KB `AppLog` Diagnostics exporter.
+- **Built-In Searchable User Manual** (including runtime Signing SHA-1 copy for Google Drive setup and in-app **Credits & Open-Source Licenses**) & rolling 512 KB `AppLog` Diagnostics exporter.
 - **15-Slot Live `ThemeStore` + Contrast-Checked Theme Randomizer:** 5 built-in presets (*Ember to Ocean*, *Teal & Rust*, *Graphite & Umber*, *Midnight Blue*, *OLED Black*), full per-slot HSV/opacity editor, frosted-glass toggle, and a **Randomize** button (with 1-tap **Undo**) that builds colour-harmonious dark palettes while enforcing WCAG-style contrast ratios (`>=7:1` main text, `>=4.5:1` secondary text/buttons/highlights, `>=3:1` controls) on every surface.
 
 ---
@@ -106,11 +135,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Release
 
 ## Release builds and limits
 
-The release task produces an unsigned, optimized APK. Sign `app/build/outputs/apk/release/app-release-unsigned.apk` externally using Android SDK `apksigner` and your own private keystore. Verify the result with `apksigner verify --verbose --print-certs`. Keep signing material outside the checkout. Only releases from this project's GitHub Releases page carry the publisher's signature.
+The release task produces an unsigned, optimized APK. Sign `app/build/outputs/apk/release/app-release-unsigned.apk` externally using Android SDK `apksigner` and your own private keystore. Verify the result with `apksigner verify --verbose --print-certs`. Keep signing material outside the checkout. Download publisher-signed builds from this project's GitHub Releases page.
 
 - **Disc tools** support a subset of CHD v5. Unsupported formats include FLAC audio, Zstandard, Huffman data, parent images, GD-ROM and older CHD versions. Keep your originals until you have tested playback.
 - **Network storage** supports WebDAV, SFTP, FTP and FTPS. Prefer SFTP or HTTPS for private data. Plain FTP and HTTP do not encrypt transfers. There is no SMB client.
-- **Cloud services** require your own configuration. Test rules on copies before enabling automatic moves or deletes.
+- **Cloud connections** use the [provider setup guide](docs/cloud-setup.md). The official APK uses Sorted’s Google Drive client and requests full Drive access. Dropbox and OneDrive require your own app registrations. Test rules on copies before enabling automatic moves or deletes.
 
 ## License & Compliance
 
@@ -154,7 +183,7 @@ No source files from the projects below were copied directly into Sorted; all Ko
 
 - **`libchdr` (`rtissera/libchdr`, BSD-3-Clause) & MAME `chdman` (MAMEdev, BSD-3-Clause / GPL-2.0+):** Format reference for Sorted's CHD v5 reader and writer (`games/ChdFile.kt`, `CdEcc`, `TestChd.kt`), including compressed hunk-map Huffman/RLE decoding, CRC-16/CCITT verification, and ECMA-130 Annex A CD-ROM P/Q ECC regeneration.
 - **RetroAchievements `rcheevos` (`RetroAchievements/rcheevos`, MIT) & RetroAchievements Web API:** Reference for cartridge and disc `rc_hash` algorithms (`games/RetroAchievements.kt`, `games/DiscHash.kt`) and online hash compatibility lookups.
-- **GameForge (`tpt-solutions/gameforge` / `tschertel/gameforge`, MIT):** Feature blueprint and workflow inspiration for the 7-tool Game Tools suite, rewritten from scratch in Kotlin for Android.
+- **GameForge (`tpt-solutions/gameforge` / `tschertel/gameforge`, MIT):** Feature blueprint and workflow inspiration for the Game Tools suite, rewritten from scratch in Kotlin for Android.
 - **`libretro-database` (`libretro/libretro-database`, CC-BY-SA-4.0), No-Intro & Redump:** On-demand ClrMamePro `.dat` fingerprint catalogs (`metadat/no-intro`, `metadat/redump`) used for official game naming and release-tag parsing.
 - **ES-DE (EmulationStation Desktop Edition) & RetroArch (libretro):** Standard console folder naming conventions, RetroArch save/state/screenshot folder layout, and `.m3u` playlist compatibility.
 - **ISO 9660 & ECMA-130 (Annex A):** Open optical-disc standards implemented for disc filesystem walking and CD-ROM P/Q parity regeneration.
