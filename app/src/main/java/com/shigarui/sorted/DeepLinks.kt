@@ -8,7 +8,7 @@ import java.net.URLDecoder
  *  - `sorted://search?q=ext:pdf dm:7d` search the whole phone (add `&path=/storage/emulated/0/Documents` for one folder)
  *  - `sorted://run-rules` run every enabled rule now
  *  - `sorted://trash` open the trash
- *  - `sorted://tab/rules` (files, rules, activity, settings) switch tab
+ *  - `sorted://tab/rules` (files, rules, activity, updates, settings) switch tab
  * The intent filter has no BROWSABLE category, so web pages can't fire these; apps and adb can
  * (`adb shell am start -a android.intent.action.VIEW -d "sorted://run-rules"`).
  */
@@ -21,7 +21,7 @@ sealed class DeepLink {
 
     companion object {
         const val SCHEME = "sorted"
-        val TABS = setOf("files", "rules", "activity", "settings")
+        val TABS = setOf("files", "rules", "activity", "updates", "settings")
 
         fun parse(link: String?): DeepLink? {
             if (link.isNullOrBlank()) return null

@@ -186,13 +186,16 @@ object ApkInstaller {
         } finally { out.delete() }
     }
 
-    internal fun installSingleApk(ctx: Context, apkFile: File) {
+    internal fun singleApkIntent(ctx: Context, apkFile: File): Intent {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        prompt(ctx, intent)
+    }
+
+    internal fun installSingleApk(ctx: Context, apkFile: File) {
+        prompt(ctx, singleApkIntent(ctx, apkFile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     internal fun prompt(ctx: Context, intent: Intent) {

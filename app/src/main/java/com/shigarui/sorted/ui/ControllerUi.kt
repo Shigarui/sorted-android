@@ -104,6 +104,7 @@ fun QuickAccessDialog(
                 MenuRow("Places (storage, bookmarks)", onClick = onPlaces)
                 MenuRow("Rules", onClick = { onTab("RULES") })
                 MenuRow("Activity", onClick = { onTab("ACTIVITY") })
+                MenuRow("Updates", onClick = { onTab("UPDATES") })
                 MenuRow("Settings", onClick = { onTab("SETTINGS") })
                 MenuRow("Trash", onClick = onTrash)
             }

@@ -161,8 +161,8 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Collapse headers and footers for more scrolling space",
-                    "Tap the up arrow in Files, Rules, the Manual or Game Tools to shrink the header. Tap the down arrow in the same place to bring the tools back. In Files this affects both panes. Paths, search, selections and transfers stay visible. You can also use R2 → Collapse file headers.\n\n" +
-                        "On phones, tap the down arrow beside Settings to shrink the bottom tabs to icons. Tap the up arrow there to restore the labels. Wide screens keep the side rail.\n\n" +
+                    "Tap the up arrow in Files, Rules, Updates, the Manual or Game Tools to shrink the header. Tap the down arrow in the same place to bring the tools back. In Files this affects both panes. Paths, search, selections and transfers stay visible. You can also use R2 → Collapse file headers.\n\n" +
+                        "On phones, tap the down arrow beside Updates to shrink the bottom tabs to icons. Tap the up arrow there to restore the labels. Wide screens keep the side rail.\n\n" +
                         "In the PDF, text or Markdown reader, tap the bottom arrow or press the left stick (L3) to switch between full controls and one row with Close and page controls.\n\n" +
                         "Sorted remembers each choice, so a bar you collapsed stays collapsed after you close and reopen the app.",
                 ),
@@ -442,6 +442,12 @@ object ManualContent {
             icon = Icons.Filled.SportsEsports,
             tint = Pal.Mint,
             entries = listOf(
+                ManualEntry(
+                    "Queue app installations from Updates",
+                    "Open Updates, the fifth bottom tab on phones or the Updates icon on the side rail. Choose Manage watches to add apps, change channels, inspect failed checks or review unconfirmed releases. It shares the Game Tools watch list. Choose Back to updates to return.\n\n" +
+                        "1. Choose Check all and stay on this screen. Only newer versions of installed apps appear. Skipped releases and paused watches stay hidden.\n2. Choose Review updates. Change the suggested APKs if needed, choose Review selected, then queue the downloads. Sorted verifies each APK before offering it for installation.\n3. Choose Queue installs, select one build per app and tap Install. Sorted runs any configured backups first. Approve each Android prompt. Cancelling stops the queue. To retry, open Queue installs again during this session. Sorted updates itself last because it may restart.\n\n" +
+                        "Release-alert notifications open this tab directly (link: sorted://tab/updates).",
+                ),
                 ManualEntry(
                     "Start here · Track your first emulator",
                     "1. In Files, open a local, SD card or USB folder. Press Select or R2 and choose Game Tools → App Updates. On touch, tap + → Game tools → App Updates.\n2. Open Emulators and choose Track beside a publisher such as Dolphin, RetroArch or PPSSPP.\n3. Go back, choose Check all and open Details. Tracking adds a watch. You decide what to download and install.",

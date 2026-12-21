@@ -38,7 +38,7 @@ $compact = Invoke-Control $header 'Collapse bottom tabs'
 $bottomGain = (Get-ControlBounds $compact 'Create')[1] - $createTop
 if ($bottomGain -le 0) { throw 'No space gained below files' }
 Write-Host "Files gained $topGain px above and $bottomGain px below."
-foreach ($tab in 'Files', 'Rules', 'Activity', 'Settings') {
+foreach ($tab in 'Files', 'Rules', 'Activity', 'Settings', 'Updates') {
     $null = Get-ControlBounds $compact $tab
     if ($compact.SelectSingleNode("//node[@text='$tab']")) { throw "Label still visible: $tab" }
 }
@@ -51,6 +51,10 @@ $rules = Invoke-Control $small 'Expand rules header'
 $null = Get-ControlBounds $rules 'New Rule'
 $expanded = Invoke-Control $rules 'Expand bottom tabs'
 if (!$expanded.SelectSingleNode("//node[@text='Files']")) { throw 'Tab labels did not restore' }
-$files = Invoke-Control $expanded 'Files'
+$updates = Invoke-Control $expanded 'Updates'
+$null = Get-ControlBounds $updates 'Manage watches'
+$smallUpdates = Invoke-Control $updates 'Collapse updates header'
+$updates = Invoke-Control $smallUpdates 'Expand updates header'
+$files = Invoke-Control $updates 'Files'
 $null = Get-ControlBounds $files 'Collapse file headers'
-Write-Host 'Files, Rules and bottom tab checks passed.'
+Write-Host 'Files, Rules, Updates and bottom tab checks passed.'

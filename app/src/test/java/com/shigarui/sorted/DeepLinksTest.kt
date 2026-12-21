@@ -45,6 +45,7 @@ class DeepLinksTest {
         assertEquals(DeepLink.RunRules, DeepLink.parse("sorted://run-rules"))
         assertEquals(DeepLink.Trash, DeepLink.parse("sorted://trash"))
         assertEquals(DeepLink.Tab("activity"), DeepLink.parse("sorted://tab/Activity"))
+        assertEquals(DeepLink.Tab("updates"), DeepLink.parse("sorted://tab/updates"))
     }
 
     @Test fun rejectsBadLinks() {

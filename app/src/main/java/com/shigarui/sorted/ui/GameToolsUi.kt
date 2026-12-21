@@ -108,19 +108,19 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
 
 /** Game tools for one folder on phone storage, an SD card or a USB drive (opened from the + menu). */
 @Composable
-fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit, updatesOnly: Boolean = false) {
+fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit) {
     var collapsed by rememberBarCollapsed(CollapsedBars.GAME_TOOLS)
-    var tool by remember { mutableStateOf<GameTool?>(if (updatesOnly) GameTool.UPDATES else null) }
+    var tool by remember { mutableStateOf<GameTool?>(null) }
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }
-    Dialog(onDismissRequest = { if (updatesOnly || tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = if (collapsed) 0.dp else 12.dp)
                 .clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(horizontal = 14.dp, vertical = if (collapsed) 0.dp else 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!updatesOnly && tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                if (tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 if (collapsed) {
                     Text(tool?.title ?: "Game tools", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

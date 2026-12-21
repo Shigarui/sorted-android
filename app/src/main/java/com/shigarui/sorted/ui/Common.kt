@@ -48,6 +48,7 @@ internal object CollapsedBars {
     const val GAME_TOOLS = "game_tools"
     const val TABS = "tabs"
     const val READER = "reader"
+    const val UPDATES = "updates"
 
     /** Pure helpers over the stored comma-separated list, so they can be unit-tested. */
     fun contains(stored: String, key: String): Boolean = stored.split(',').any { it == key }

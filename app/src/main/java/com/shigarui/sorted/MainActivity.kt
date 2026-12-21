@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Storage
@@ -109,10 +110,10 @@ enum class MainTab(val label: String, val icon: ImageVector) {
     RULES("Rules", Icons.Filled.AutoFixHigh),
     ACTIVITY("Activity", Icons.Filled.History),
     SETTINGS("Settings", Icons.Filled.Settings),
+    UPDATES("Updates", Icons.Filled.Update),
 }
 
 class MainActivity : ComponentActivity() {
-    private var openUpdates by mutableStateOf(false)
     private val notificationPermission =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
@@ -133,14 +134,12 @@ class MainActivity : ComponentActivity() {
             openStartFolders()
             handleLink(intent)
         }
-        openUpdates = savedInstanceState?.getBoolean("updatesOpen") ?: (intent.action == com.shigarui.sorted.data.WatchChecks.OPEN)
+        // The release-alert notification opens the Updates tab (the tab itself survives recreation).
+        if (savedInstanceState == null && intent.action == com.shigarui.sorted.data.WatchChecks.OPEN) com.shigarui.sorted.ui.UiRequests.tab = MainTab.UPDATES.name
         setContent {
             SortedTheme(frosted = App.prefs.frosted) {
                 GradientBackground {
                     Root()
-                    if (openUpdates) com.shigarui.sorted.ui.GameToolsDialog(
-                        folder = "", onDisc = {}, onDismiss = { openUpdates = false }, updatesOnly = true
-                    )
                 }
             }
         }
@@ -186,15 +185,10 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    override fun onSaveInstanceState(outState: android.os.Bundle) {
-        outState.putBoolean("updatesOpen", openUpdates)
-        super.onSaveInstanceState(outState)
-    }
-
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == com.shigarui.sorted.data.WatchChecks.OPEN) openUpdates = true
+        if (intent.action == com.shigarui.sorted.data.WatchChecks.OPEN) com.shigarui.sorted.ui.UiRequests.tab = MainTab.UPDATES.name
         handleLink(intent)
     }
 
@@ -637,7 +631,7 @@ class MainActivity : ComponentActivity() {
                                         selected = !showManual && tab == t,
                                         onClick = { showManual = false; setTab(t) },
                                         icon = { Icon(t.icon, t.label) },
-                                        label = if (tabsCollapsed) null else ({ Text(t.label, maxLines = 1) }),
+                                        label = if (tabsCollapsed) null else ({ Text(t.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }),
                                         colors = NavigationBarItemDefaults.colors(
                                             indicatorColor = Pal.NavIndicator,
                                             selectedIconColor = Color.White,
@@ -680,6 +674,7 @@ class MainActivity : ComponentActivity() {
                 MainTab.RULES -> RulesScreen()
                 MainTab.ACTIVITY -> ActivityScreen()
                 MainTab.SETTINGS -> SettingsScreen(onOpenManual = onOpenManual)
+                MainTab.UPDATES -> com.shigarui.sorted.ui.UpdatesTab()
             }
         }
     }

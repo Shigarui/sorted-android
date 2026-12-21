@@ -32,7 +32,7 @@ import kotlinx.coroutines.*
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AppUpdatesTool() {
+internal fun AppUpdatesTool(availableOnly: Boolean = false) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("app_watches", Context.MODE_PRIVATE) }
     var repos by remember { mutableStateOf(prefs.getStringSet("repos", emptySet()).orEmpty().toSortedSet()) }
@@ -77,9 +77,18 @@ internal fun AppUpdatesTool() {
             if (failure == null) errors.remove(id) else errors[id] = failure
         }
     }
+    fun available(id: String): Boolean {
+        val release = results[id] ?: return false
+        val key = UpdateBatch.key(release)
+        if (id in errors || release.files.isEmpty() || WatchChecks.age(prefs, id, release) > 0L ||
+            WatchChecks.blocked(prefs, id, key) != null || prefs.getString("latestKey:$id", key) != key) return false
+        val current = AppUpdates.matchInstalled(ctx, id, release)
+        return newerInstalledApp(WatchChecks.compare(prefs, id, release, current))
+    }
     fun reviewBatch() {
         val abis = android.os.Build.SUPPORTED_ABIS.toList()
         val options = repos.mapNotNull { id ->
+            if (availableOnly && !available(id)) return@mapNotNull null
             val release = results[id] ?: return@mapNotNull null
             if (WatchChecks.age(prefs,id,release) > 0L) return@mapNotNull null
             if (WatchChecks.blocked(prefs, id, UpdateBatch.key(release)) != null) return@mapNotNull null
@@ -155,18 +164,49 @@ internal fun AppUpdatesTool() {
     }
 
     batch?.let { rows ->
-        BatchReview(rows, repos.size - rows.size, close = { batch = null }) { jobs ->
+        BatchReview(rows, (repos.size - rows.size).coerceAtLeast(0), close = { batch = null }) { jobs ->
             val valid = jobs.filter { job ->
-                transfers.none { it.title == "App update · " + job.repo } && staged[job.repo]?.ready == null &&
+                (!availableOnly || available(job.repo)) &&
+                    results[job.repo]?.let { UpdateBatch.key(it) } == job.releaseKey &&
+                    transfers.none { it.title == "App update · " + job.repo } && staged[job.repo]?.ready == null &&
                     results[job.repo]?.files?.contains(job.asset) == true && job.repo !in errors &&
                     WatchChecks.blocked(prefs, job.repo, job.releaseKey) == null
             }
             if (valid.size == jobs.size) {
                 TransferManager.enqueueUpdates(ctx, valid)
-                message = "Queued ${valid.size} downloads. Return here to approve each verified APK."
+                message = if (availableOnly) "Queued ${valid.size} downloads. Choose Queue installs once verified."
+                    else "Queued ${valid.size} downloads. Return here to approve each verified APK."
             } else message = "Releases or queue changed. Please review again."
             batch = null
         }
+        return
+    }
+    if (availableOnly) {
+        // Avoid querying PackageManager on every transfer progress tick.
+        val data by remember(refresh, revision, staged) {
+            derivedStateOf {
+                var others = 0
+                val list = repos.mapNotNull { id ->
+                    val ready = staged[id]?.ready
+                    val label = WatchImport.label(id, channel(id))
+                    val install = ready?.let { installChoice(ctx, id, it, label) }
+                    if (ready != null && install == null) {
+                        others++
+                        return@mapNotNull null
+                    }
+                    if (ready == null && !available(id)) return@mapNotNull null
+                    val current = install?.current ?: AppUpdates.matchInstalled(ctx, id, results[id]) ?: return@mapNotNull null
+                    AvailableUpdate(id, label, current.version,
+                        ready?.identity?.version ?: results.getValue(id).tag, install, staged[id]?.error)
+                }
+                list to others
+            }
+        }
+        val (rows, otherStaged) = data
+        val progress = transfers.associate { it.title to "${it.phase.label} · ${it.progress.percent}%" }
+        AvailableUpdates(rows, progress, repos.size, errors.size, otherStaged, busy, message,
+            check = { check(repos.toList()) }, review = { reviewBatch() },
+            completed = { message = it; refresh++ })
         return
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -393,10 +433,12 @@ internal fun AppUpdatesTool() {
                             prefs.edit().putString("pin:$id", pin)
                                 .putString("pinnedPackage:$id", if (pin != null) current?.pkg else null).apply()
                             profileRefresh++
+                            refresh++
                         }) { Text(if (pin != null) "Unpin" else if (current != null) "Pin installed version" else "Hold updates") }
                         if (releaseKey != null) TextButton(enabled = !locked, onClick = {
                             skip = if (skipped) null else releaseKey
                             prefs.edit().putString("skip:$id", skip).remove("alert:$id").apply()
+                            refresh++
                         }) { Text(if (skipped) "Undo skip" else "Skip this release") }
                     }
                     val pattern = prefs.getString("filter:$id", null)
