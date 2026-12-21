@@ -381,48 +381,8 @@ object ManualContent {
             tint = Pal.Gold,
             entries = listOf(
                 ManualEntry(
-                    "Channels, skips and pins",
-                    "Open Channels & controls on a watch to add another channel for the same source. Keep Stable, Beta and Nightly side by side where available. Skip this release hides that exact release from alerts and bulk review and blocks its installation until you undo the skip. A replaced nightly APK can qualify as a new release. Pin installed version pauses background checks and prevents Sorted from installing updates for that known package, including via other watches. Hold updates pauses an unmatched watch. Manual checks still work. Unpin to resume. Other installers are unaffected.",
-                ),
-                ManualEntry(
-                    "Importing Obtainium lists",
-                    "Preview JSON exports offline before saving. Check the source, channel, package ID and any supported APK filter. Sorted recognizes common filename fragments, simple alternatives, anchors and wildcards. Advanced settings and custom requests do not transfer. Review pinned entries before enabling them. Duplicate channels, unsupported hosts and over-limit entries are listed separately. Sync shares sources and channels only. Pins, package hints, filters and skips stay on this device.",
-                ),
-                ManualEntry(
-                    "How versions are compared",
-                    "Sorted recognizes dotted versions, alpha, beta, preview and release candidates, dated nightlies and numeric builds. Unclear labels stay unconfirmed. A matching verified version code for a single APK takes priority over its release tag. Android package identity, signer and version code are rechecked before installation.",
-                ),
-                ManualEntry(
-                    "Emulator directory and saved variants",
-                    "Choose Emulators to track an app with one press. Open Details, select an APK and choose Remember variant. Preferences are specific to this device, source and channel. Sorted matches the filename across release tags, including in bulk review. If no unique match exists, select a build manually. Forget variant returns to CPU suggestions.",
-                ),
-                ManualEntry(
-                    "Sync app lists between devices",
-                    "Choose Sync list and a private folder on Google Drive, NAS WebDAV, SFTP or FTPS. Preview and merge both lists, choosing which device wins channel conflicts. Repeat on the other device in the same folder. Sync is manual and additive. Local removals do not delete shared records. The unencrypted sorted-apps.json contains only public sources and release channels. Finish or discard staged APKs first.",
-                ),
-                ManualEntry(
-                    "Automatic backups before app installation",
-                    "Under each app, choose Backup and add local save and configuration folders. Optionally include the installed package’s Android/data folder with Deep Access. Close the emulator. When you request installation, Sorted creates and verifies ZIPs in Download/Sorted Update Backups. Missing, empty or unreadable folders block installation. Extract folder ZIPs to a separate directory before restoring files manually. Restore data ZIPs through Android/data backup. Keep these unencrypted archives private and delete old copies manually.",
-                ),
-                ManualEntry(
-                    "Update health",
-                    "Choose Check all, then Health. Filter failed checks, newer numeric versions, releases over a year old where dates are available, and archived projects. Check project archive status contacts repository hosts separately. An old release does not establish abandonment. Tap a source to find it in your list. Android version codes and signature checks govern installation.",
-                ),
-                ManualEntry(
-                    "Background checks and app notifications",
-                    "In Game Tools → App Updates, open Background checks. Pick 6, 12 or 24 hours. Unmetered only restricts scheduled checks. Checks are off by default and fetch release information only. Android may run the first check immediately and delay later ones. Enable notifications in Android to receive one grouped alert for new APK releases. Tap the alert to review. Mark seen to suppress a release. Identical alerts are suppressed even for a nightly tag, but replacing its APK may trigger a new alert.",
-                ),
-                ManualEntry(
-                    "Bulk app updates",
-                    "Check all to refresh your watch list. Bulk update reviews the available results. Check the suggested APK for each repository. Unmatched packages may be new installations. Choose ambiguous variants yourself. Review selected shows filenames and combined size. Queue downloads to run them in order. Use the Files transfer banner to pause or cancel. Return to App Updates → Review downloads to approve each verified APK with Android. A checked release can still be incompatible. No silent installs.",
-                ),
-                ManualEntry(
-                    "App Updates · Emulators and release watches",
-                    "Choose App Updates in Game Tools. Under Add / import, quick-add Dolphin (stable), PPSSPP (standard stable) or RetroArch (stable and nightly). Match your installed RetroArch edition, such as AArch64 or universal. Track up to 50 sources using GitHub owner/repo, public GitHub, GitLab.com and Codeberg.org project links, or an Obtainium JSON file. Review each row. Use Channels & controls to track more channels separately. Stable uses the latest GitHub release. Beta looks for non-nightly prereleases and Nightly looks for nightly names or tags among 20 recent releases. Check contacts publishers and release hosts. GitLab channels are inferred from release names and tags. External mirrors, private projects, arbitrary self-hosted servers and builds without a known size are excluded. Details suggests a device-compatible APK by filename when unambiguous. Choose Download and verify. Manage it in the Files queue, then return to App Updates for review. Standalone APKs up to 2 GiB only. Android confirms installation. Staged reviews last for this app session. Installed versions appear once the package is known and visible. For a first install, compare the signer SHA-256 with the publisher independently. Approval remembers the signer even if you cancel Android’s prompt. Stop tracking keeps this protection. Different signers, package changes, same versions and downgrades are blocked.",
-                ),
-                ManualEntry(
                     "Opening Game Tools",
-                    "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Everything works on that folder. Use these only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
+                    "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Library tools work on that folder. For emulator updates and GitHub imports, see chapter 8A. Use these tools only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
                 ),
                 ManualEntry(
                     "RetroArch Folder (Saves, States, Screenshots)",
@@ -463,6 +423,79 @@ object ManualContent {
                 ManualEntry(
                     "Collection Report",
                     "Run it on your ROMs folder: a searchable HTML page of every game in its console subfolders, with a console filter and a switch for games you have on more than one console. Saved to Download/Sorted and opened in your browser.",
+                ),
+            ),
+        ),
+        ManualSection(
+            id = "app_updates",
+            title = "8A. App Updates",
+            summary = "Track emulators, import projects, choose builds and review installs",
+            icon = Icons.Filled.SportsEsports,
+            tint = Pal.Mint,
+            entries = listOf(
+                ManualEntry(
+                    "Start here · Track your first emulator",
+                    "1. In Files, open a local, SD card or USB folder. Press Select or R2 and choose Game Tools → App Updates. On touch, tap + → Game tools → App Updates.\n2. Open Emulators and choose Track beside a publisher such as Dolphin, RetroArch or PPSSPP.\n3. Go back, choose Check all and open Details. Tracking adds a watch. You decide what to download and install.",
+                ),
+                ManualEntry(
+                    "GitHub importer · Browse public repositories and stars",
+                    "1. Choose Add / import → Import from GitHub. Enter a GitHub username, not an email, password or token. Choose Browse. No sign-in is needed.\n2. Choose Owned for that account’s projects, Starred for its favorites, or All for both. Forks and archived projects are labeled.\n3. Check the rows you want. Search or change filters without losing your selections. Clear the search and other filters, then choose Selected to see everything you checked.\n4. Choose Preview. Review duplicates and available slots, then choose Track to add the new Stable watches. Return to the list and choose Check all.",
+                ),
+                ManualEntry(
+                    "Retro gaming filters · Find handheld projects",
+                    "Try Starred → Retro gaming → Android hints to narrow a long list. Search for an owner, a project or a label, such as GPU drivers. For desktop utilities that prepare a microSD card, turn off Android hints and search for ROMs & saves.\n\nOther labels include Emulation, Ports & recompilations, Handheld tools, Controllers, Frontends and PC games on Android. A project can match several. Sorted looks at names, descriptions and topics. These clues cannot confirm that a project publishes an APK or supports your device.",
+                ),
+                ManualEntry(
+                    "GitHub profile privacy and missing results",
+                    "Remember username saves the name locally for next time. Choose Forget on the username screen to clear it. Imports are snapshots. Browse again to add new stars.\n\nOnly public projects appear, up to 1,000 owned repositories and 1,000 stars. Sorted combines duplicates and can reuse a successful lookup for 10 minutes. A warning may mean the list is incomplete. Retry later if a page failed or GitHub limited requests. A partial result from a failed page is not cached.",
+                ),
+                ManualEntry(
+                    "Add a source or import an Obtainium list",
+                    "In Add / import, paste a GitHub owner/repo or a public project link. Use full HTTPS links for GitLab.com or Codeberg.org. Choose Preview, or use Open list or Obtainium JSON for an existing export. Review channels, package IDs and APK filename filters before choosing Track. The limit is 50 watches, including separate channels.\n\nSimple alternatives, wildcards and anchors are supported. Advanced settings, credentials and custom requests do not transfer. Check any watch held for review. Clear imported APK filter removes the restriction and resets the last check. Check again before choosing a build.",
+                ),
+                ManualEntry(
+                    "Stable, Beta and Nightly · Where did my release go?",
+                    "GitHub checks search 20 recent releases. Stable excludes prereleases and nightlies. If no stable release appears there, Sorted also asks GitHub for its latest stable release. Beta looks for other prereleases. Nightly looks for nightly names or tags. GitLab channels use release titles and tags.\n\nSorted can skip a newer release that has no matching APK and show an older one. Check the tag, channel and filename filter before downloading. A fork may publish no builds at all.",
+                ),
+                ManualEntry(
+                    "Channels, skips and pins",
+                    "Open Channels & controls on a watch to add another channel for the same source. Keep Stable, Beta and Nightly side by side where available. Skip this release hides that exact release from alerts and bulk review and blocks its installation until you undo the skip. A replaced nightly APK can qualify as a new release. Pin installed version pauses background checks and prevents Sorted from installing updates for that known package, including via other watches. Hold updates pauses an unmatched watch. Manual checks still work. Unpin to resume. Other installers are unaffected.",
+                ),
+                ManualEntry(
+                    "Details · Remember an APK variant",
+                    "Choose Details and select the edition that matches your installed app. For example, check whether you use RetroArch AArch64 or universal. Choose Remember variant to reuse that filename pattern for this watch and channel, including in bulk review. If the match is missing or ambiguous, choose manually. Forget variant returns to CPU suggestions.\n\nChanging the saved choice clears the old APK hints. Check again to refresh them. A suggested build still needs review.",
+                ),
+                ManualEntry(
+                    "Installed versions and unverified APK metadata",
+                    "Sorted compares release tags, build numbers and dated nightlies. For a matching single APK, a verified Android version code takes priority. An unclear comparison stays unconfirmed. Android may hide installed apps.\n\nChecks can request parts of a remote APK to read its package and version. These hints do not verify the publisher. If a server cannot supply metadata, Sorted may wait 24 hours before trying the same file again. You can still download and verify a supported APK.",
+                ),
+                ManualEntry(
+                    "Background checks, notifications and minimum release age",
+                    "Open Background checks. Scheduled checks are off by default. Choose 6h, 12h or 24h. Unmetered only and Require charging restrict scheduled checks. Android may delay them. Enable notifications to receive grouped alerts. Tap an alert to review releases. Mark seen suppresses that release.\n\nWant to wait before updating? Set Minimum release age to 1, 3 or 7 days. This delays alerts and bulk updates for dated releases. You can still check manually. Select Off in the age row to remove the delay.",
+                ),
+                ManualEntry(
+                    "Bulk updates and interrupted downloads",
+                    "1. Choose Check all, then Bulk update. If checks are missing, choose Check & bulk update. Review each suggested build. An unmatched package may be a new installation.\n2. Choose Review selected to check filenames and total size, then confirm with Queue downloads (the button shows the count). For one app use Details → Download and verify.\n3. Open the Files transfer banner for progress. If the connection fails, retry the same APK within 24 hours. Compatible servers can resume the download. Others restart it. Cancelling discards the partial file.\n4. Return to App Updates → Review downloads during this session. Approve each installation separately.",
+                ),
+                ManualEntry(
+                    "Verify the APK and signer before installing",
+                    "App Updates accepts standalone APKs up to 2 GiB. Sorted checks the downloaded signature and any published SHA-256. For a first install, compare the package and signer fingerprint with the publisher independently before choosing Trust signer and install. Approval can persist even if you cancel the Android prompt. Choose Discard download if unsure.\n\nSorted checks the installed version when visible and blocks package mismatches, unrelated signers, same versions and downgrades. A verified signing-key rotation can be accepted. Android handles the final installation.",
+                ),
+                ManualEntry(
+                    "Automatic backups before app installation",
+                    "Under each app, choose Backup and add local save and configuration folders. Optionally include the installed package’s Android/data folder with Deep Access. Close the emulator. When you request installation, Sorted creates and verifies ZIPs in Download/Sorted Update Backups. Missing, empty or unreadable folders block installation. Extract folder ZIPs to a separate directory before restoring files manually. Restore data ZIPs through Android/data backup. Keep these unencrypted archives private and delete old copies manually.",
+                ),
+                ManualEntry(
+                    "Health · Failed checks and skipped releases",
+                    "After Check all, open Health. Repeated check failures flags three or more failures. Newer releases filtered out shows where a more recent build did not match. Review the source, APK filter and channel. You can also look for newer versions, old releases or archived projects. Check project archive status contacts the hosts separately. An old release alone does not mean a project is abandoned.",
+                ),
+                ManualEntry(
+                    "Sync list · Share watches between handhelds",
+                    "Choose Sync list → Choose sync folder. Pick the same private Google Drive, NAS WebDAV, SFTP or FTPS folder on both devices. Finish or discard pending downloads first. Choose Preview sync. For channel conflicts, keep both and choose which channel is primary. Choose Sync both lists, then repeat on the other device.\n\nSync is manual and additive. Removing a local watch does not delete the shared entry. The unencrypted sorted-apps.json contains public sources and channels. Pins, skips, backup paths, APK choices and trust decisions stay local.",
+                ),
+                ManualEntry(
+                    "Remove a watch or reset trust",
+                    "Choose Remove → Stop tracking and forget signer to delete the local watch and its saved settings. This does not uninstall the app. If you add the watch again, verify its identity again. Reset trusted package and signer lets you review an identity again without removing the watch. Never reset trust just to dismiss an unexpected signer warning.",
                 ),
             ),
         ),

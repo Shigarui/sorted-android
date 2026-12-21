@@ -218,9 +218,23 @@ class FilePathsTest {
     }
 
     @Test
+    fun appUpdateManualIsSearchable() {
+        val manual = com.shigarui.sorted.ui.ManualContent
+        val chapter = manual.sections.single { it.id == "app_updates" }
+        assertTrue(chapter.title.contains("App Updates"))
+        for (query in listOf("GitHub importer", "Retro gaming", "Android hints", "GPU drivers",
+            "Obtainium", "Require charging", "Minimum release age", "Remember variant",
+            "Review downloads", "Stop tracking and forget signer", "Sync both lists")) {
+            assertTrue(query, manual.filterSections(query).any { it.id == chapter.id })
+        }
+        assertTrue(manual.filterSections("Disc tools").any { it.id == "games" })
+    }
+
+    @Test
     fun manualContentSearchFiltersChaptersAccurately() {
         val all = com.shigarui.sorted.ui.ManualContent.filterSections("")
-        assertEquals(11, all.size)
+        assertEquals(12, all.size)
+        assertEquals(all.size, all.map { it.id }.distinct().size)
         assertTrue(com.shigarui.sorted.ui.ManualContent.filterSections("SortedTrash").any { it.id == "search_undo" })
 
         val driveMatches = com.shigarui.sorted.ui.ManualContent.filterSections("bearer token")
