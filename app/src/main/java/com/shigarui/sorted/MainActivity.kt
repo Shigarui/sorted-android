@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.storage.ShizukuBridge
 import com.shigarui.sorted.ui.ActivityScreen
+import com.shigarui.sorted.ui.BarToggle
 import com.shigarui.sorted.ui.FilesScreen
 import com.shigarui.sorted.ui.GradientBackground
 import com.shigarui.sorted.ui.ManualScreen
@@ -255,6 +256,7 @@ class MainActivity : ComponentActivity() {
         val tab = MainTab.entries.firstOrNull { it.name == tabName } ?: MainTab.FILES
         fun setTab(next: MainTab) { tabName = next.name }
         var showManual by rememberSaveable { mutableStateOf(false) }
+        var tabsCollapsed by rememberSaveable { mutableStateOf(false) }
         var showStorage by rememberSaveable { mutableStateOf(false) }
 
         // App-scoped panes survive rotation, fold/unfold, and any Activity recreation
@@ -621,16 +623,19 @@ class MainActivity : ComponentActivity() {
                         // Hide bottom NavigationBar while the keyboard is open so focused text fields never get pushed off screen
                         if (!imeVisible) {
                             NavigationBar(
+                                // Pad outside the height limit so gesture / three-button insets never eat into the icons.
+                                modifier = Modifier.background(Pal.NavBar)
+                                    .windowInsetsPadding(systemBarsAndCutout.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                                    .then(if (tabsCollapsed) Modifier.height(48.dp) else Modifier),
                                 containerColor = Pal.NavBar,
-                                windowInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                                windowInsets = WindowInsets(0, 0, 0, 0),
                             ) {
                                 MainTab.entries.forEach { t ->
                                     NavigationBarItem(
                                         selected = !showManual && tab == t,
                                         onClick = { showManual = false; setTab(t) },
                                         icon = { Icon(t.icon, t.label) },
-                                        label = { Text(t.label, maxLines = 1) },
+                                        label = if (tabsCollapsed) null else ({ Text(t.label, maxLines = 1) }),
                                         colors = NavigationBarItemDefaults.colors(
                                             indicatorColor = Pal.NavIndicator,
                                             selectedIconColor = Color.White,
@@ -640,6 +645,7 @@ class MainActivity : ComponentActivity() {
                                         ),
                                     )
                                 }
+                                BarToggle(tabsCollapsed, "bottom tabs", bottom = true) { tabsCollapsed = !tabsCollapsed }
                             }
                         }
                     }

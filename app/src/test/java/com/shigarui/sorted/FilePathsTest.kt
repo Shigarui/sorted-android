@@ -218,6 +218,15 @@ class FilePathsTest {
     }
 
     @Test
+    fun collapsibleBarsHelpIsSearchableAndIncludesBothControllerShortcuts() {
+        val manual = com.shigarui.sorted.ui.ManualContent
+        val entry = manual.filterSections("headers and footers").single { it.id == "files" }.entries.single()
+        for (term in listOf("R2", "L3", "bottom tabs", "restore", "both panes")) {
+            assertTrue(term, entry.body.contains(term))
+        }
+    }
+
+    @Test
     fun obtainiumCreditIsSearchableAndLinksToUpstream() {
         val credits = com.shigarui.sorted.ui.ManualContent.filterSections("Obtainium").single { it.id == "credits" }
         val entry = credits.entries.single { it.heading.contains("Obtainium") }

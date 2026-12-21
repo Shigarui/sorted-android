@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.BuildConfig
 
@@ -156,6 +158,12 @@ object ManualContent {
                 ManualEntry(
                     "Handheld Controls (D-pad & Buttons)",
                     "On a Retroid, Odin, Anbernic or with a Bluetooth pad, Files works without touching the screen. D-pad or left stick moves a gold cursor inside the list or panel (hold to repeat); the right stick jumps letter by letter like the A–Z scroller. A opens (packages show their actions, never install at once), B closes search, clears marks, then goes up a folder and lands on the folder you came from. X marks a file, Y opens actions for the file or for everything marked; Copy and Move show where they're going first, with Cancel selected. L / R pick pane 1 / pane 2 (on the other tabs they step between tabs), L2 opens the left panel (Places; L2 again closes it), R2 the right panel (Sort & folder tools), Select (or Start) opens Quick access. In menus and dialogs the D-pad moves, A picks and B closes. Settings → Handheld controls has button hints (Auto / Always / Off), Swap A/B and X/Y, the guide and a button test.",
+                ),
+                ManualEntry(
+                    "Collapse headers and footers for more scrolling space",
+                    "Tap the up arrow in Files, Rules, the Manual or Game Tools to shrink the header. Tap the down arrow in the same place to bring the tools back. In Files this affects both panes. Paths, search, selections and transfers stay visible. You can also use R2 → Collapse file headers.\n\n" +
+                        "On phones, tap the down arrow beside Settings to shrink the bottom tabs to icons. Tap the up arrow there to restore the labels. Wide screens keep the side rail.\n\n" +
+                        "In the PDF, text or Markdown reader, tap the bottom arrow or press the left stick (L3) to switch between full controls and one row with Close and page controls.",
                 ),
                 ManualEntry(
                     "Dual-Pane Layout (Z Fold Adaptive)",
@@ -614,6 +622,7 @@ object ManualContent {
 @Composable
 fun ManualScreen(onClose: () -> Unit) {
     val ctx = LocalContext.current
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var expandedIds by remember { mutableStateOf(setOf(ManualContent.sections.first().id)) }
     val visibleSections = remember(query) { ManualContent.filterSections(query) }
@@ -633,16 +642,21 @@ fun ManualScreen(onClose: () -> Unit) {
             }
             Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = Pal.Mint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
+            if (collapsed) {
+                Text(if (searching) "Search · $query" else "Sorted User Manual",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            } else Column(Modifier.weight(1f)) {
                 Text("Sorted User Manual", style = MaterialTheme.typography.titleLarge)
                 Text("v${BuildConfig.VERSION_NAME} · Tap any chapter to expand", style = MaterialTheme.typography.bodySmall)
             }
+            BarToggle(collapsed, "manual header") { collapsed = !collapsed }
         }
 
         Spacer(Modifier.height(8.dp))
 
         // Live search box
-        OutlinedTextField(
+        if (!collapsed) OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             placeholder = { Text("Search manual (e.g. Google Drive, Niagara, Android/data, NAS…)") },
@@ -655,13 +669,11 @@ fun ManualScreen(onClose: () -> Unit) {
                 }
             },
             singleLine = true,
-            modifier = Modifier.stickField().fillMaxWidth(),
+            modifier = Modifier.padding(bottom = 8.dp).stickField().fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(8.dp))
-
         // Quick expand/collapse row
-        if (!searching) {
+        if (!collapsed && !searching) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

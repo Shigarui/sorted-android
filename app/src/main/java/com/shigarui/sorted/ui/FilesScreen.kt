@@ -96,6 +96,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -303,6 +304,7 @@ fun FilesScreen(
     var foldersFirst by remember { mutableStateOf(App.prefs.foldersFirst) }
     var showHidden by remember { mutableStateOf(App.prefs.showHidden) }
     var stackedCompact by remember { mutableStateOf(App.prefs.stackedDualPaneOnCompact) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
 
     // Dialog / modal states
     var contextEntry by remember { mutableStateOf<Pair<PaneState, FileEntry>?>(null) }
@@ -596,14 +598,14 @@ fun FilesScreen(
         Column(Modifier.fillMaxSize()) {
             // Top bar: Menu (folder tree & tools), title, sort/hidden/dual-pane actions
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (collapsed) 0.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onOpenDrawer) {
                     Icon(Icons.Filled.Menu, "Folder tree & menu", tint = Pal.Text)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Sorted", style = MaterialTheme.typography.titleMedium)
+                    if (!collapsed) Text("Sorted", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(
                         if (activePane.inArchive) {
                             val archName = FilePaths.name(activePane.archivePath!!)
@@ -641,6 +643,11 @@ fun FilesScreen(
                             leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
                             text = { Text("Game Tools") },
                             onClick = openGameTools,
+                        )
+                        // The handheld D-pad controls the file cursor. R2 reaches this menu.
+                        DropdownMenuItem(
+                            text = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },
+                            onClick = { showSortMenu = false; collapsed = !collapsed },
                         )
                         // Sort is remembered per folder; folders without their own use the default.
                         val activeKey = SortRuleEntity.folderKeyOf(activePane.storage, activePane.path)
@@ -748,6 +755,7 @@ fun FilesScreen(
                         )
                     }
                 }
+                BarToggle(collapsed, "file headers") { collapsed = !collapsed }
             }
 
             // Live byte-accurate transfer progress banner (survives rotations & tab switches)
@@ -905,6 +913,7 @@ fun FilesScreen(
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         FilePaneView(
+                            collapsed = collapsed,
                             pane = leftPane,
                             isActive = activePaneId == 0,
                             rules = rules,
@@ -932,6 +941,7 @@ fun FilesScreen(
                     VerticalDivider(color = Color.White.copy(alpha = 0.10f))
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         FilePaneView(
+                            collapsed = collapsed,
                             pane = rightPane,
                             isActive = activePaneId == 1,
                             rules = rules,
@@ -961,6 +971,7 @@ fun FilesScreen(
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         FilePaneView(
+                            collapsed = collapsed,
                             pane = leftPane,
                             isActive = activePaneId == 0,
                             rules = rules,
@@ -985,6 +996,7 @@ fun FilesScreen(
                     HorizontalDivider(color = Pal.RustLight.copy(alpha = 0.4f))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         FilePaneView(
+                            collapsed = collapsed,
                             pane = rightPane,
                             isActive = activePaneId == 1,
                             rules = rules,
@@ -1017,6 +1029,7 @@ fun FilesScreen(
                     val other = if (page == 0) rightPane else leftPane
                     Box(Modifier.fillMaxSize()) {
                         FilePaneView(
+                            collapsed = collapsed,
                             pane = pane,
                             isActive = page == activePaneId,
                             rules = rules,
@@ -1539,6 +1552,7 @@ private fun PaneSwitchChip(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilePaneView(
+    collapsed: Boolean,
     pane: PaneState,
     isActive: Boolean,
     rules: List<SortRuleEntity>,
@@ -1656,7 +1670,7 @@ private fun FilePaneView(
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         // Pane header: storage switcher, up, refresh, per-folder Auto-Sort ON/OFF toggle + Run here
-        Row(
+        if (!collapsed) Row(
             Modifier.fillMaxWidth().padding(bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),

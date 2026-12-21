@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ fun RulesScreen() {
     val bookmarks by App.repo.bookmarksFlow.collectAsState(initial = emptyList())
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Rules, 1 = Folder Toggles
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<Pair<SortRuleEntity, Boolean>?>(null) }
     var deleteRule by remember { mutableStateOf<SortRuleEntity?>(null) }
     var dryRunPreview by remember { mutableStateOf<ExecutionSummary?>(null) }
@@ -71,22 +73,26 @@ fun RulesScreen() {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
+            if (collapsed) {
+                Text(if (subTab == 0) "Auto-Sort Rules" else "Folder Toggles",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else Column(Modifier.weight(1f)) {
                 Text("Auto-Sort Rules", style = MaterialTheme.typography.titleLarge)
                 Text("Priority order · first matching rule wins", style = MaterialTheme.typography.bodySmall)
             }
-            AccentButton("New Rule", icon = Icons.Filled.Add) {
+            if (!collapsed) AccentButton("New Rule", icon = Icons.Filled.Add) {
                 val root = LocalStorage.defaultRoot()
                 val dl = File(root, "Download").absolutePath
                 val docs = File(root, "Documents").absolutePath
                 val nextPrio = (rules.maxOfOrNull { it.priority } ?: 0) + 10
                 editingRule = RuleFactory.blankRule(StorageType.LOCAL, dl, StorageType.LOCAL, docs, nextPrio) to true
             }
+            BarToggle(collapsed, "rules header") { collapsed = !collapsed }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!collapsed) androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Rules (${rules.size})") })
             FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Folder Toggles (${folderConfigs.size})") })
             FrostButton("Dry Run", icon = Icons.Filled.Visibility, enabled = !running && rules.isNotEmpty()) {
@@ -115,7 +121,8 @@ fun RulesScreen() {
                 EmptyState(
                     icon = Icons.Filled.AutoFixHigh,
                     title = "No auto-sort rules yet",
-                    body = "Long-press any file in Files to build an \"if that, then this\" rule, or tap New Rule above.",
+                    body = "Long-press a file in Files to build a rule, or " +
+                        if (collapsed) "expand the header to add a new rule." else "tap New Rule above.",
                 )
             } else {
                 LazyColumn(

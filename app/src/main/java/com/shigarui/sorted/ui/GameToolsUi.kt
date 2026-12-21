@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,23 +109,29 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
 /** Game tools for one folder on phone storage, an SD card or a USB drive (opened from the + menu). */
 @Composable
 fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit, updatesOnly: Boolean = false) {
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     var tool by remember { mutableStateOf<GameTool?>(if (updatesOnly) GameTool.UPDATES else null) }
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = { if (updatesOnly || tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(14.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = if (collapsed) 0.dp else 12.dp)
+                .clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(horizontal = 14.dp, vertical = if (collapsed) 0.dp else 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!updatesOnly && tool != null) IconButton(onClick = { tool = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Column(Modifier.weight(1f)) {
+                if (collapsed) {
+                    Text(tool?.title ?: "Game tools", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Column(Modifier.weight(1f)) {
                     Text(tool?.title ?: "Game tools", style = MaterialTheme.typography.titleLarge)
                     Text(if (tool == GameTool.UPDATES) "Emulators · GitHub · GitLab · Codeberg" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                BarToggle(collapsed, "game tools header") { collapsed = !collapsed }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
             }
-            Spacer(Modifier.height(8.dp))
+            if (!collapsed) Spacer(Modifier.height(8.dp))
             val dir = File(folder)
             when (tool) {
                 null -> {

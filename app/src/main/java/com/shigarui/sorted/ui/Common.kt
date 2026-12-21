@@ -12,11 +12,15 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +37,18 @@ import com.shigarui.sorted.storage.FileKind
 import java.io.File
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+/** Point toward the edge to collapse, back toward the content to restore. */
+@Composable
+internal fun BarToggle(collapsed: Boolean, label: String, bottom: Boolean = false, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            if (collapsed == bottom) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            if (collapsed) "Expand $label" else "Collapse $label",
+            tint = if (collapsed) Pal.Mint else Pal.Silver,
+        )
+    }
+}
 
 fun copyToClipboard(ctx: Context, label: String, text: String) {
     val cm = ctx.getSystemService(ClipboardManager::class.java)

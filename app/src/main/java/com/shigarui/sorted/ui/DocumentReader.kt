@@ -58,6 +58,7 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
     var count by remember { mutableIntStateOf(0) }
     var size by rememberSaveable { mutableIntStateOf(if (pdf) 100 else 17) }
     var raw by rememberSaveable { mutableStateOf(!md) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
@@ -124,6 +125,10 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
         FullScreenDialogWindow()
         Column(Modifier.fillMaxSize().background(Pal.Sheet).safeDrawingPadding().padding(bottom = 12.dp).onPreviewKeyEvent { event ->
             val key = event.nativeKeyEvent
+            if (key.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_THUMBL) {
+                if (key.action == android.view.KeyEvent.ACTION_DOWN && key.repeatCount == 0) collapsed = !collapsed
+                return@onPreviewKeyEvent true
+            }
             if (key.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_THUMBR && ready) {
                 if (key.action == android.view.KeyEvent.ACTION_DOWN && key.repeatCount == 0) converting = true
                 return@onPreviewKeyEvent true
@@ -153,7 +158,7 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
         }.focusRequester(focus).focusable()) {
             if (converting) ConvertDialog(request, file, source) { converting = false }
             LaunchedEffect(converting) { if (!converting) runCatching { focus.requestFocus() } }
-            Row(Modifier.fillMaxWidth().background(Pal.NavBar), verticalAlignment = Alignment.CenterVertically) {
+            if (!collapsed) Row(Modifier.fillMaxWidth().background(Pal.NavBar), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = close) { Icon(Icons.Default.Close, "Close reader", tint = Pal.Text) }
                 Text(entry.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Pal.Text)
                 IconButton(onClick = { converting = true }, enabled = ready) {
@@ -180,16 +185,22 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Pal.NavBar).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("R3 convert · D-pad scroll · L/R page · X/Y size" + if (md) "   ·   Select view" else "",
+                if (collapsed) {
+                    IconButton(onClick = close) { Icon(Icons.Default.Close, "Close reader", tint = Pal.Text) }
+                    Spacer(Modifier.weight(1f))
+                } else Text("L3 hide bars · R3 convert · D-pad scroll · L/R page · X/Y size" + if (md) "   ·   Select view" else "",
                     Modifier.weight(1f), color = Pal.Silver, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { turn(-1) }, enabled = !pdf || page > 0) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
                 }
                 Text(if (pdf) { if (count == 0) "PDF" else "${page + 1} / $count" }
-                    else "${list.firstVisibleItemIndex + 1} / ${lines?.size ?: 0}", color = Pal.Text)
+                    else "${list.firstVisibleItemIndex + 1} / ${lines?.size ?: 0}",
+                    modifier = Modifier.widthIn(max = 124.dp), color = Pal.Text, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { turn(1) }, enabled = !pdf || page + 1 < count) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page")
                 }
+                BarToggle(collapsed, "reader bars", bottom = true) { collapsed = !collapsed }
             }
         }
     }
