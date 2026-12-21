@@ -189,7 +189,7 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                 val list = repos.mapNotNull { id ->
                     val ready = staged[id]?.ready
                     val label = WatchImport.label(id, channel(id))
-                    val install = ready?.let { installChoice(ctx, id, it, label) }
+                    val install = ready?.let { installChoice(ctx, id, it) }
                     if (ready != null && install == null) {
                         others++
                         return@mapNotNull null
@@ -373,7 +373,7 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
             if (release != null) {
                 val wait = WatchChecks.age(prefs,id,release)
                 if (wait > 0) Text("Age hold · " + ((wait+3599999)/3600000) + "h remaining", color = Pal.Gold)
-                if (release != null && WatchChecks.validHint(prefs,id,release))
+                if (WatchChecks.validHint(prefs,id,release))
                     Text("APK metadata (unverified) · " + prefs.getString("manifestPkg:$id","") + " · " +
                         prefs.getString("manifestName:$id","") + " (" + prefs.getLong("manifestCode:$id",0) + ")", color = Pal.Silver)
             }
@@ -501,7 +501,7 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                         }
                         if (asset != null) Button(enabled = !locked && pin == null && !skipped, onClick = {
                             AppUpdates.clear(id)
-                            TransferManager.enqueue(ctx, UpdateJob(id, asset, UpdateBatch.key(release)))
+                            TransferManager.enqueue(ctx, UpdateJob(id, asset, UpdateBatch.key(release), release.publishedMs))
                             expanded = false
                         }) { Text("Download and verify") }
                     }

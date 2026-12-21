@@ -58,8 +58,10 @@ internal object WatchChecks {
     fun blocked(p: SharedPreferences, id: String, key: String?): String? =
         VersionRules.blocked(p.getString("pin:$id", null), p.getString("skip:$id", null), key)
 
-    fun age(p: SharedPreferences, id: String, release: AppFeeds.Release) =
-        WatchTools.remaining(release.publishedMs, p.getInt("minAgeDays:$id",p.getInt("minAgeDays",0)))
+    fun age(p: SharedPreferences, id: String, release: AppFeeds.Release) = age(p, id, release.publishedMs)
+
+    fun age(p: SharedPreferences, id: String, publishedMs: Long) =
+        WatchTools.remaining(publishedMs, p.getInt("minAgeDays:$id",p.getInt("minAgeDays",0)))
 
     @Synchronized fun failure(p: SharedPreferences, id: String, reason: String, limited: Boolean = false) {
         p.edit().putString("failure:$id",reason)

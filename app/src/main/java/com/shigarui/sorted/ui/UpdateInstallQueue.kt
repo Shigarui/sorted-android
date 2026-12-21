@@ -2,6 +2,7 @@ package com.shigarui.sorted.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,15 +17,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.data.BeforeUpdate
 import com.shigarui.sorted.data.WatchChecks
+import com.shigarui.sorted.games.AppFeeds.Channel
 import com.shigarui.sorted.games.UpdatePolicy.Identity
+import com.shigarui.sorted.games.WatchImport
 import com.shigarui.sorted.storage.ApkInstaller
 import com.shigarui.sorted.storage.AppUpdates
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class InstallChoice(val id: String, val ready: AppUpdates.Ready, val current: Identity, val label: String = id) {
+internal data class InstallChoice(val id: String, val ready: AppUpdates.Ready, val current: Identity, val channel: Channel) {
     val pkg get() = ready.identity.pkg
+    val label get() = WatchImport.label(id, channel)
 
     fun installedAfterPrompt(actual: Identity?): Boolean =
         actual != null && actual.pkg == pkg && actual.code == ready.identity.code && actual.signer == ready.identity.signer
@@ -34,13 +38,17 @@ internal data class InstallChoice(val id: String, val ready: AppUpdates.Ready, v
 internal fun installOrder(choices: List<InstallChoice>, self: String) =
     choices.distinctBy { it.pkg }.sortedBy { it.pkg == self }
 
-internal fun installChoice(ctx: Context, id: String, ready: AppUpdates.Ready, label: String = id): InstallChoice? {
-    val p = WatchChecks.prefs(ctx)
+internal fun installChoice(ctx: Context, id: String, ready: AppUpdates.Ready): InstallChoice? {
     val current = AppUpdates.installed(ctx, ready.identity.pkg) ?: return null
+    if (AppUpdates.reason(ctx, id, ready.identity, current) != null) return null
+    return watchedChoice(WatchChecks.prefs(ctx), id, ready, current)
+}
+
+internal fun watchedChoice(p: SharedPreferences, id: String, ready: AppUpdates.Ready, current: Identity): InstallChoice? {
     if (id !in p.getStringSet("repos", emptySet()).orEmpty() ||
-        WatchChecks.blocked(p, id, ready.releaseKey) != null ||
-        AppUpdates.reason(ctx, id, ready.identity, current) != null) return null
-    return InstallChoice(id, ready, current, label)
+        WatchChecks.age(p, id, ready.publishedMs) > 0L ||
+        WatchChecks.blocked(p, id, ready.releaseKey) != null) return null
+    return InstallChoice(id, ready, current, WatchChecks.channel(p, id))
 }
 
 /** Keep one Android prompt outstanding. Never resume an unattended batch after process death. */

@@ -21,10 +21,11 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
-internal data class UpdateJob(val repo: String, val asset: AppFeeds.Asset, val releaseKey: String) : TransferJob
+internal data class UpdateJob(val repo: String, val asset: AppFeeds.Asset, val releaseKey: String, val publishedMs: Long = 0L) : TransferJob
 
 internal object AppUpdates {
-    data class Ready(val file: File, val identity: Identity, val hash: String, val asset: AppFeeds.Asset, val releaseKey: String)
+    data class Ready(val file: File, val identity: Identity, val hash: String, val asset: AppFeeds.Asset,
+        val releaseKey: String, val publishedMs: Long = 0L)
     data class Result(val ready: Ready? = null, val error: String? = null)
     val results = MutableStateFlow<Map<String, Result>>(emptyMap())
     private val http by lazy {
@@ -128,7 +129,7 @@ internal object AppUpdates {
                     .putString("codeKey:${job.repo}", job.releaseKey)
                     .putString("codeAsset:${job.repo}", asset.name).apply()
             }
-            results.update { it + (job.repo to Result(Ready(complete, identity, hash, asset, job.releaseKey))) }
+            results.update { it + (job.repo to Result(Ready(complete, identity, hash, asset, job.releaseKey, job.publishedMs))) }
             temp = null
         } catch (e: CancellationException) {
             results.update { it - job.repo }
