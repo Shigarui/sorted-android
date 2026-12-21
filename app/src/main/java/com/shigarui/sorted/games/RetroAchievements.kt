@@ -76,11 +76,13 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
             .addQueryParameter("i", raId.toString()).addQueryParameter("h", "1").addQueryParameter("f", "1")
             .build()
         val call = http.newCall(Request.Builder().url(url).header("User-Agent", "Sorted-Android").build())
-        val callback = cancellation.get()
-        val timer = callback?.let { java.util.Timer(true) }
-        timer?.schedule(object : java.util.TimerTask() {
-            override fun run() { if (callback?.invoke() == true) call.cancel() }
-        }, 250L, 250L)
+        val timer = cancellation.get()?.let { isCancelled ->
+            java.util.Timer(true).also { t ->
+                t.schedule(object : java.util.TimerTask() {
+                    override fun run() { if (isCancelled()) call.cancel() }
+                }, 250L, 250L)
+            }
+        }
         try {
             call.execute().use { r ->
             if (r.code == 401 || r.code == 403) throw IOException("RetroAchievements refused the key (check Settings)")
