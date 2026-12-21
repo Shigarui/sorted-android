@@ -64,6 +64,10 @@ The in-app manual summarizes credits in chapter 10.
    - RetroAchievements rcheevos (MIT) & RetroAchievements Web API — Sorted's
      cartridge and disc hashing logic (RetroAchievements.kt, DiscHash.kt) was
      written from scratch in Kotlin to match rc_hash rules.
+   - Obtainium by ImranR98 and contributors (GPL-3.0) inspired Sorted's
+     App Updates workflow and support for importing Obtainium lists.
+     Sorted implements these features independently in Kotlin.
+     https://github.com/ImranR98/Obtainium
    - GameForge (tpt-solutions/gameforge / tschertel/gameforge, MIT) — Feature
      and workflow inspiration for Sorted's Game Tools suite, rewritten from
      scratch in Kotlin.

@@ -573,6 +573,12 @@ object ManualContent {
                     "Rewritten from scratch in Kotlin against public specs/behaviors (no source copied): MAME CHD v5 & libchdr (BSD-3-Clause, ECMA-130 Annex A CD-ROM ECC), RetroAchievements rcheevos rc_hash (MIT) & Web API, GameForge feature design (MIT), ISO 9660, ES-DE console folder conventions, and RetroArch save/state/playlist layouts. Game name .dat lists are downloaded on demand at runtime from libretro-database (CC-BY-SA-4.0), No-Intro, and Redump (not bundled in this app).",
                 ),
                 ManualEntry(
+                    "Obtainium · App Updates inspiration",
+                    "Obtainium by ImranR98 and contributors inspired Sorted’s App Updates workflow and support for importing Obtainium lists. Sorted implements these features independently in Kotlin. Obtainium is licensed under the GNU General Public License v3.0 (GPL-3.0).\n\nhttps://github.com/ImranR98/Obtainium",
+                    copyLabel = "Copy Obtainium project link",
+                    copyValue = "https://github.com/ImranR98/Obtainium",
+                ),
+                ManualEntry(
                     "UI Inspiration & AI Development Assistants",
                     "UI/workflow inspiration (no code copied): Solid Explorer (dual-pane & off-heap native 7-Zip architecture), Everything by voidtools (instant filename index & filter syntax), Niagara Launcher (edge wave alphabet scroller), Microsoft PowerRename and Flut Renamer (bulk rename workflow). Built with assistance from Anthropic Claude (Claude Code / Desktop), Google Gemini & Antigravity, OpenAI Codex, Perplexity Computer, and the ucas MCP server.",
                 ),

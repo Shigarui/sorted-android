@@ -218,6 +218,15 @@ class FilePathsTest {
     }
 
     @Test
+    fun obtainiumCreditIsSearchableAndLinksToUpstream() {
+        val credits = com.shigarui.sorted.ui.ManualContent.filterSections("Obtainium").single { it.id == "credits" }
+        val entry = credits.entries.single { it.heading.contains("Obtainium") }
+        assertTrue(entry.body.contains("ImranR98 and contributors"))
+        assertTrue(entry.body.contains("GPL-3.0"))
+        assertEquals("https://github.com/ImranR98/Obtainium", entry.copyValue)
+    }
+
+    @Test
     fun appUpdateManualIsSearchable() {
         val manual = com.shigarui.sorted.ui.ManualContent
         val chapter = manual.sections.single { it.id == "app_updates" }

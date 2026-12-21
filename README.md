@@ -240,7 +240,7 @@ No source files from the projects below were copied directly into Sorted; all Ko
 - **ISO 9660 & ECMA-130 (Annex A):** Open optical-disc standards implemented for disc filesystem walking and CD-ROM P/Q parity regeneration.
 
 ### UI / Architectural Inspiration & In-House Foundations (No Code Copied)
-- **[Obtainium](https://github.com/ImranR98/Obtainium) (ImranR98 and contributors)** inspired the App Updates workflow and repository list import.
+- **[Obtainium](https://github.com/ImranR98/Obtainium) by ImranR98 and contributors** inspired Sorted’s App Updates workflow and support for importing Obtainium lists. Sorted implements these features independently in Kotlin. Obtainium is licensed under the [GNU General Public License v3.0](https://github.com/ImranR98/Obtainium/blob/main/LICENSE.txt).
 - **Solid Explorer (NeatBytes):** Architectural inspiration for dual-pane Android file management and adopting native off-heap `sevenzipjbinding` JNI extraction.
 - **Everything (voidtools):** Design inspiration for the whole-device filename index (`storage/FileIndex.kt`) and search filter syntax (`storage/SearchQuery.kt`).
 - **Niagara Launcher:** Visual/interaction inspiration for the right-edge Gaussian wave alphabet scroller (`ui/NiagaraAlphabetScroller.kt`).
