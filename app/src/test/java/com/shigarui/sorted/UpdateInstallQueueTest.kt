@@ -30,6 +30,17 @@ class UpdateInstallQueueTest {
             assertTrue(term, term in help)
     }
 
+    @Test fun stagedApkRemovedByAndroidIsDetected() {
+        val dir = java.nio.file.Files.createTempDirectory("staged").toFile()
+        try {
+            val apk = File(dir, "one.apk").apply { writeText("x") }
+            val item = choice("one").let { it.copy(ready = it.ready.copy(file = apk)) }
+            assertFalse(item.apkMissing)
+            assertTrue(apk.delete())
+            assertTrue(item.apkMissing)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun onlyKnownNewerInstalledVersionsAreListed() {
         assertFalse(newerInstalledApp(null))
         assertFalse(newerInstalledApp(-1))

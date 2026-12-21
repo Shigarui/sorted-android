@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.shigarui.sorted.AppLog
 import com.shigarui.sorted.data.BeforeUpdate
 import com.shigarui.sorted.data.WatchChecks
 import com.shigarui.sorted.games.AppFeeds.Channel
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 internal data class InstallChoice(val id: String, val ready: AppUpdates.Ready, val current: Identity, val channel: Channel) {
     val pkg get() = ready.identity.pkg
     val label get() = WatchImport.label(id, channel)
+    val apkMissing get() = !ready.file.isFile
 
     fun installedAfterPrompt(actual: Identity?): Boolean =
         actual != null && actual.pkg == pkg && actual.code == ready.identity.code && actual.signer == ready.identity.signer
@@ -76,6 +78,12 @@ internal fun UpdateInstallQueue(choices: List<InstallChoice>, close: (String) ->
     LaunchedEffect(next) {
         val item = next ?: return@LaunchedEffect
         try {
+            // Android can clear cached files when storage runs low; stop before a backup is made for nothing.
+            if (item.apkMissing) {
+                AppUpdates.clear(item.id)
+                close("The downloaded APK for ${item.pkg} was removed, likely by low storage. Queue its download again.")
+                return@LaunchedEffect
+            }
             if (!ApkInstaller.canRequestInstalls(ctx)) {
                 queue = emptyList()
                 notice = "Allow installs for Sorted, then start the queue again."
@@ -97,7 +105,8 @@ internal fun UpdateInstallQueue(choices: List<InstallChoice>, close: (String) ->
             throw e
         } catch (e: BeforeUpdate.AccessError) {
             close(e.message ?: "Backup access required before installing ${item.pkg}.")
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.e("UpdateQueue", "Queue stopped at ${item.pkg}", e)
             close("Queue stopped at ${item.pkg}. Check backup access, the installed version and the downloaded APK.")
         }
     }

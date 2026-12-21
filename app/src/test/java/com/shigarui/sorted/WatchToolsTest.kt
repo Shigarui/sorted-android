@@ -98,4 +98,17 @@ class WatchToolsTest {
         }
         assertFalse(tmp.root.listFiles()!!.any { it.extension == "partial" })
     }
+
+    @Test fun stoppingABackupMidWayLeavesNoZip() = runBlocking {
+        val source = tmp.newFolder("big")
+        java.io.RandomAccessFile(File(source, "save.bin"), "rw").use { it.setLength(256L shl 20) }
+        val target = File(tmp.root, "backup.zip")
+        fun partials() = tmp.root.listFiles()!!.filter { it.extension == "partial" }
+        val job = launch(Dispatchers.IO) { BeforeUpdate.pack(listOf(source), target) }
+        while (job.isActive && partials().isEmpty()) delay(1)
+        job.cancelAndJoin()
+        assertTrue("backup finished before it could be stopped", job.isCancelled)
+        assertFalse(target.exists())
+        assertTrue(partials().isEmpty())
+    }
 }

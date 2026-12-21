@@ -8,6 +8,7 @@ import com.shigarui.sorted.data.DataTree
 import com.shigarui.sorted.storage.RemoteConnection
 import com.shigarui.sorted.storage.RemoteProtocol
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -91,6 +92,20 @@ class DataArchiveTest {
             }
         }
         assertTrue(fresh.listFiles()!!.isEmpty())
+    }
+
+    // The pre-update Android/data backup relies on this for the install queue's Stop queue button.
+    @Test fun cancellingStopsAnExportBeforeTheNextBlock() {
+        File(old, "game").mkdir()
+        File(old, "game/save").writeBytes(ByteArray(400_000))
+        var reached = false
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                DataArchive.export(tree(old), setOf("game"), zip.outputStream()) { coroutineContext.cancel() }
+                reached = true
+            }
+        }
+        assertFalse(reached)
     }
 
     @Test fun fileCannotReplaceFolderOrItsContents() {
