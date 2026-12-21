@@ -232,7 +232,7 @@ class FilePathsTest {
         val chapter = manual.sections.single { it.id == "app_updates" }
         assertTrue(chapter.title.contains("App Updates"))
         for (query in listOf("GitHub importer", "Retro gaming", "Android hints", "GPU drivers",
-            "Obtainium", "Require charging", "Minimum release age", "Remember variant",
+            "Obtainium", "older-release fallback", "Require charging", "Minimum release age", "Remember variant",
             "Review downloads", "Stop tracking and forget signer", "Sync both lists")) {
             assertTrue(query, manual.filterSections(query).any { it.id == chapter.id })
         }

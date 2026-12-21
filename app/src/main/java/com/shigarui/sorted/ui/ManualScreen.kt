@@ -455,7 +455,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Stable, Beta and Nightly · Where did my release go?",
-                    "GitHub checks search 20 recent releases. Stable excludes prereleases and nightlies. If no stable release appears there, Sorted also asks GitHub for its latest stable release. Beta looks for other prereleases. Nightly looks for nightly names or tags. GitLab channels use release titles and tags.\n\nSorted can skip a newer release that has no matching APK and show an older one. Check the tag, channel and filename filter before downloading. A fork may publish no builds at all.",
+                    "GitHub checks search 20 recent releases. Stable excludes prereleases and nightlies. If no stable release appears there, Sorted also asks GitHub for its latest stable release. Beta looks for other prereleases. Nightly looks for nightly names or tags. GitLab channels use release titles and tags.\n\nOn GitHub, GitLab and Codeberg, Sorted can skip newer releases without a matching APK and show an older one from recent results. The Dolphin, PPSSPP and RetroArch presets check only the current build for the channel. Check the tag, channel and filename filter before downloading. A fork may publish no builds at all.\n\nObtainium’s older-release fallback setting does not transfer. These rules already apply to existing watches. You can keep them without importing again.",
                 ),
                 ManualEntry(
                     "Channels, skips and pins",

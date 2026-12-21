@@ -127,7 +127,11 @@ internal object WatchImport {
             if (opts?.optString("versionExtractionRegEx").orEmpty() !in listOf("", "(.+)", "v?(.+)") ||
                 opts?.optString("matchGroupToUse").orEmpty() !in listOf("", "$1")) notes.add("Uses Sorted version detection")
             if (opts?.optBoolean("includePrereleases") == true) notes.add("Mapped to $channel")
-            if (opts?.optBoolean("fallbackToOlderReleases") == true) notes.add("No older-release fallback")
+            if (opts?.optBoolean("fallbackToOlderReleases") == true) {
+                notes.add(if (source in ReleaseSources.presets)
+                    "Sorted checks only the current $source build for this channel."
+                else "Sorted may use an older matching APK from recent releases.")
+            }
             val pkg = app.optString("id").takeIf { it.length <= 220 &&
                 Regex("""[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+""").matches(it) }
             entries.add(Entry(id, channel, pkg, if (safe) effective else "", opts?.optBoolean("invertAPKFilter") == true,

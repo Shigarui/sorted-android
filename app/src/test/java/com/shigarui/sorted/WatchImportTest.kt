@@ -6,6 +6,64 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WatchImportTest {
+    @Test fun olderReleaseOptionOnlyChangesThePreviewForRepositoryFeeds() {
+        val releases = """[
+            {"id":3,"tag_name":"v3","assets":[{"name":"desktop.exe"}]},
+            {"id":2,"tag_name":"v2","assets":[{"name":"debug.apk"}]},
+            {"id":1,"tag_name":"v1","assets":[{"name":"debug.apk"},{"name":"app.apk"}]}]"""
+        val lab = """[
+            {"tag_name":"v3","assets":{"links":[{"name":"desktop.exe"}]}},
+            {"tag_name":"v2","assets":{"links":[{"name":"debug.apk"}]}},
+            {"tag_name":"v1","assets":{"links":[{"name":"debug.apk"},{"name":"app.apk"}]}}]"""
+        for (enabled in listOf(false, true)) {
+            for (host in listOf("github.com", "gitlab.com", "codeberg.org")) {
+                val input = """{"url":"https://$host/example/app","additionalSettings":{
+                    "fallbackToOlderReleases":$enabled,"apkFilterRegEx":"debug","invertAPKFilter":true}}"""
+                val preview = AppFeeds.preview(input, emptySet())
+                assertEquals(0, preview.skipped)
+                val entry = preview.entries.single()
+                assertFalse(entry.hold)
+                if (enabled) assertTrue(entry.note, entry.note.contains("recent releases"))
+                else assertEquals("", entry.note)
+                val accept = { name: String -> WatchImport.matches(name, entry.filter) != entry.invert }
+                val chosen = if (host == "gitlab.com") ReleaseSources.lab(lab, entry.channel, accept)
+                    else AppFeeds.parse(releases, entry.channel, accept = accept)
+                assertEquals("v1", chosen.tag)
+                assertEquals(listOf("app.apk"), chosen.apks)
+                assertEquals(2, chosen.skippedNewer)
+            }
+        }
+    }
+
+    @Test fun olderReleaseNoteDoesNotPromiseAMatchOrClearAReviewHold() {
+        val preview = AppFeeds.preview("""[
+            {"url":"example/app","additionalSettings":{"fallbackToOlderReleases":true,"apkFilterRegEx":"arm64"}},
+            {"url":"example/held","additionalSettings":{"fallbackToOlderReleases":true,"trackOnly":true}}]""", emptySet())
+        val (entry, held) = preview.entries
+        val result = AppFeeds.parse("""[{"id":2,"tag_name":"v2","assets":[]},
+            {"id":1,"tag_name":"v1","assets":[{"name":"x86.apk"}]}]""", entry.channel) {
+            WatchImport.matches(it, entry.filter)
+        }
+        assertEquals("v2", result.tag)
+        assertTrue(result.files.isEmpty())
+        assertEquals(0, result.skippedNewer)
+        assertTrue(held.hold)
+        assertTrue(held.note.contains("Restricted updates"))
+        assertTrue(held.note.contains("recent releases"))
+    }
+
+    @Test fun emulatorPresetsOnlyCheckTheCurrentBuild() {
+        for (source in listOf("Dolphin", "PPSSPP", "RetroArch")) {
+            val entry = AppFeeds.preview("""{"url":"$source","additionalSettings":{
+                "fallbackToOlderReleases":true}}""", emptySet()).entries.single()
+            assertFalse(entry.hold)
+            assertTrue(entry.note, entry.note.contains("only the current $source build"))
+        }
+        val dolphin = ReleaseSources.dolphin("""[{"name":"2609"},{"name":"2608"}]""")
+        assertEquals(listOf("dolphin-2609.apk"), dolphin.apks)
+        assertEquals(0, dolphin.skippedNewer)
+    }
+
     @Test fun importSeparateChannelsAndIgnoreSecrets() {
         val input = """{"apps":[{"url":"https://github.com/Owner/Repo","id":"org.example.app"},
             {"url":"owner/repo","name":"Nightly","additionalSettings":{"includePrereleases":true,"apkFilterRegEx":"arm64","requestHeader":"ignored"}},
