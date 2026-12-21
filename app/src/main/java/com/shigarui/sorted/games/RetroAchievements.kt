@@ -30,7 +30,11 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
     }
 
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
-    private val cancellation = ThreadLocal<() -> Boolean>()
+    /** Set per thread by [checkCancellable]; [fetch] polls it. Internal so tests can drive [fetch] directly. */
+    internal val cancellation = ThreadLocal<() -> Boolean>()
+
+    /** The web API host; tests point it at a local server. */
+    internal var baseUrl = "https://retroachievements.org"
 
     suspend fun checkCancellable(dir: File, subfolders: Boolean, progress: (Int, Int, String) -> Unit,
                                  cancelled: () -> Boolean): List<Result> {
@@ -69,9 +73,9 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
         else -> e.message ?: e.javaClass.simpleName
     }
 
-    private fun fetch(raId: Int): String {
+    internal fun fetch(raId: Int): String {
         if (!configured) throw IOException("Add your RetroAchievements username and web API key in Settings")
-        val url = "https://retroachievements.org/API/API_GetGameList.php".toHttpUrl().newBuilder()
+        val url = "$baseUrl/API/API_GetGameList.php".toHttpUrl().newBuilder()
             .addQueryParameter("z", user()).addQueryParameter("y", key())
             .addQueryParameter("i", raId.toString()).addQueryParameter("h", "1").addQueryParameter("f", "1")
             .build()
