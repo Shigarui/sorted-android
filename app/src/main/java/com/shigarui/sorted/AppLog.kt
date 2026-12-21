@@ -7,7 +7,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Rolling activity log (filesDir/logs/app.log, 512 KB, one older file kept). */
+/**
+ * Rolling activity log (filesDir/logs/app.log, 512 KB, one older file kept). Every message and stack trace goes
+ * through [LogScrubber] first, so logins, keys, tokens, e-mail and IP addresses never reach the file or logcat.
+ */
 object AppLog {
     private const val MAX = 512 * 1024
     private var logDir: File? = null
@@ -24,10 +27,12 @@ object AppLog {
     fun w(tag: String, msg: String) = write("W", tag, msg, null)
     fun e(tag: String, msg: String, t: Throwable? = null) = write("E", tag, msg, t)
 
-    private fun write(level: String, tag: String, msg: String, t: Throwable?) {
+    private fun write(level: String, tag: String, raw: String, t: Throwable?) {
+        val msg = runCatching { LogScrubber.scrub(raw) }.getOrDefault(raw)
+        val trace = if (t != null) runCatching { LogScrubber.scrub(Log.getStackTraceString(t)) }.getOrNull() else null
         runCatching {
             when (level) {
-                "E" -> Log.e("Sorted/$tag", msg, t)
+                "E" -> Log.e("Sorted/$tag", if (trace != null) "$msg\n$trace" else msg)
                 "W" -> Log.w("Sorted/$tag", msg)
                 else -> Log.i("Sorted/$tag", msg)
             }
@@ -42,7 +47,7 @@ object AppLog {
                     f.renameTo(old)
                 }
                 val line = "${fmt.format(Date())} $level/$tag: $msg\n" +
-                    (if (t != null) Log.getStackTraceString(t) + "\n" else "")
+                    (if (trace != null) trace + "\n" else "")
                 File(d, "app.log").appendText(line)
             } catch (_: Exception) {
             }

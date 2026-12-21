@@ -354,6 +354,12 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
         }
     }
 
+    /** Saved hosts, user names, passwords and keys of every connection, so [com.shigarui.sorted.LogScrubber] can hide them. */
+    fun privacyTerms(): List<String> = readRaw().flatMap { o ->
+        val sec = secretsFor(o.optString("id"))
+        listOf(o.optString("host"), o.optString("username"), sec.password, sec.privateKey, sec.passphrase)
+    }.filter { it.isNotBlank() }
+
     /** Short, secret-free summary for Diagnostics. */
     fun diagnosticSummary(): String {
         val list = _connections.value

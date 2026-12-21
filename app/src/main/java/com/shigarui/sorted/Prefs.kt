@@ -404,6 +404,14 @@ class Prefs(ctx: Context) {
         e.apply()
     }
 
+    /** This device's saved logins, hosts, tokens and keys, so [LogScrubber] can hide them in shared logs. Never stored. */
+    fun privacyTerms(): List<String> = listOf(
+        nasLanUrl, nasRemoteUrl, nasUser, nasPassword,
+        gdriveAccessToken, gdriveFolderId, dropboxAccessToken, onedriveAccessToken,
+        customWebDavUrl, customWebDavUser, customWebDavPassword,
+        raUser, raKey, localShellToken, adbPrivateKeyB64,
+    ).filter { it.isNotBlank() }
+
     fun encryptSecret(plain: String): String = Secure.encrypt(plain)
     fun decryptSecret(stored: String): String = Secure.decrypt(stored)
 

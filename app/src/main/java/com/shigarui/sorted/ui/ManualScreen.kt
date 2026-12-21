@@ -130,7 +130,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Getting Help",
-                    "This manual covers every feature; use the search box at the top. Open it from the drawer, the side rail or Settings → User Manual. Settings → Diagnostics exports a log (no passwords) if something goes wrong.",
+                    "This manual covers every feature; use the search box at the top. Open it from the drawer, the side rail or Settings → User Manual. Settings → Feedback & Diagnostics → Send feedback reports a problem or a feature idea with screenshots and a cleaned activity log.",
                 ),
             ),
         ),
@@ -418,7 +418,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "RetroAchievements Check",
-                    "Hashes cartridge games, and PlayStation, PS2, Saturn and Sega CD discs (.cue/.bin/.iso, or a .chd, read from the disc's own file system), the way RetroArch does and checks them against RetroAchievements: Has achievements, Game has achievements but not this version (tap to see the versions it accepts), or No achievements. The Subfolders chip (on by default) also checks games kept one per folder inside the folder you opened; an empty result says so. Needs your username and web API key from retroachievements.org/settings (stored encrypted). PSP, Dreamcast and GameCube discs aren't checked yet. Sorted reads CHD files made with the cdlz, cdzl, lzma and zlib codecs (chdman's usual ones); a CHD with a hunk in another codec (cdfl audio, huff, zstd) or one that needs a parent file says so on its row. A game that can't be checked says why on its row (list download failed, key refused, cue sheet's track not found, CHD it can't read, not a recognised disc), and the same reason goes to Settings → Diagnostics → Export activity log. Save report writes an HTML page to Download/Sorted.",
+                    "Hashes cartridge games, and PlayStation, PS2, Saturn and Sega CD discs (.cue/.bin/.iso, or a .chd, read from the disc's own file system), the way RetroArch does and checks them against RetroAchievements: Has achievements, Game has achievements but not this version (tap to see the versions it accepts), or No achievements. The Subfolders chip (on by default) also checks games kept one per folder inside the folder you opened; an empty result says so. Needs your username and web API key from retroachievements.org/settings (stored encrypted). PSP, Dreamcast and GameCube discs aren't checked yet. Sorted reads CHD files made with the cdlz, cdzl, lzma and zlib codecs (chdman's usual ones); a CHD with a hunk in another codec (cdfl audio, huff, zstd) or one that needs a parent file says so on its row. A game that can't be checked says why on its row (list download failed, key refused, cue sheet's track not found, CHD it can't read, not a recognised disc), and the same reason goes to Settings → Feedback & Diagnostics → Export activity log. Save report writes an HTML page to Download/Sorted.",
                 ),
                 ManualEntry(
                     "Collection Report",
@@ -502,7 +502,7 @@ object ManualContent {
         ManualSection(
             id = "themes_diag",
             title = "9. Themes, Backup, Security & Diagnostics",
-            summary = "Palette customization, settings backup & transfer, encryption, and safe log exports",
+            summary = "Palette customization, settings backup & transfer, encryption, feedback, and safe log exports",
             icon = Icons.Filled.Palette,
             tint = Pal.Gold,
             entries = listOf(
@@ -540,7 +540,15 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Encryption & Diagnostics Export",
-                    "All NAS passwords, SFTP keys, cloud refresh tokens, and built-in ADB private keys are encrypted with Android Keystore AES-256-GCM. Settings → Diagnostics → Export activity log writes a troubleshooting file to Download/Sorted/ with all credentials scrubbed.",
+                    "All NAS passwords, SFTP keys, cloud refresh tokens, and built-in ADB private keys are encrypted with Android Keystore AES-256-GCM. Settings → Feedback & Diagnostics → Export activity log writes a troubleshooting file to Download/Sorted/ with the same privacy cleaning as Send feedback (below).",
+                ),
+                ManualEntry(
+                    "Send feedback, report a problem or an error",
+                    "Settings → Feedback & Diagnostics → Send feedback. Pick Problem, Error or crash, Feature request or Other, write a short title and what happened (or what you'd like), and optionally the steps to make it happen again. Add up to 5 screenshots: take them first with Power + Volume down, then tap Add screenshots; tap one to remove it. Include the activity log is on by default. Preview shows exactly what will be sent and what was removed. Send… saves the report to Download/Sorted and opens Android's share sheet (e-mail, Drive, a chat app) with the report and screenshots attached. GitHub issue saves the same file and opens a pre-filled issue on the Sorted GitHub page; attach the report and screenshots there yourself, since a link can't carry files. Nothing leaves the phone until you pick an app or submit the issue.",
+                ),
+                ManualEntry(
+                    "What is removed from logs and reports (privacy)",
+                    "Before the activity log is written, every line has logins inside links (user:password@), Authorization and cookie headers, password=, token=, key= style values, GitHub, Google, Dropbox and other access tokens, private keys, e-mail addresses, IP addresses (shown as [lan-ip], [tailscale-ip] or [ip]), MAC addresses and Tailscale or home-NAS host names (ts.net, DuckDNS, Synology, QNAP) replaced. When you send feedback or export, Sorted also hides this phone's own saved values wherever they appear: NAS addresses, user and password, every connection's host, user, password and key, cloud tokens, Custom WebDAV details, the RetroAchievements user and key, and the built-in ADB key. Your own typed title and description are cleaned the same way. Screenshots are re-saved as new JPEG images (longest side 1600 px), which drops photo location and camera details, but anything visible on screen stays: check them before sending. File and folder names stay in the log because they are needed to find problems.",
                 ),
             ),
         ),

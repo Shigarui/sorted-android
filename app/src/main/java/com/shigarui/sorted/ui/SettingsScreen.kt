@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
@@ -70,6 +71,8 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
     val prefs = App.prefs
     val nasLink by App.nas.link.collectAsState()
     val savedConnections by App.connections.connections.collectAsState()
+    var showFeedback by remember { mutableStateOf(false) }
+    if (showFeedback) FeedbackDialog(close = { showFeedback = false })
 
     var lanUrl by remember { mutableStateOf(prefs.nasLanUrl) }
     var remoteUrl by remember { mutableStateOf(prefs.nasRemoteUrl) }
@@ -827,21 +830,24 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
             ThemeCard()
         }
 
-        // --- Diagnostics (Rolling AppLog + Crash dump + Export to Download/Sorted + Share, no secrets)
+        // --- Diagnostics (Rolling AppLog + Crash dump + Export to Download/Sorted + Share) and Send feedback; all scrubbed by LogScrubber
         item {
             GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.BugReport, null, tint = Pal.Gold)
-                    Text("  Diagnostics", style = MaterialTheme.typography.titleMedium)
+                    Text("  Feedback & Diagnostics", style = MaterialTheme.typography.titleMedium)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Exports rolling app log, crash reports, exit reasons, and app logcat to Download/Sorted. Passwords and secrets are never included.",
+                    "Send feedback reports a problem, an error or a feature idea with screenshots and the activity log. Export saves the log, crash reports, exit reasons and app logcat to Download/Sorted. Logins, passwords, keys, tokens, e-mail and IP addresses are removed from both.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(10.dp))
-                FrostButton("Export activity log", icon = Icons.Filled.Share) {
-                    (ctx as? Activity)?.let { Diagnostics.export(it) }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccentButton("Send feedback", icon = Icons.Filled.Feedback) { showFeedback = true }
+                    FrostButton("Export activity log", icon = Icons.Filled.Share) {
+                        (ctx as? Activity)?.let { Diagnostics.export(it) }
+                    }
                 }
             }
         }

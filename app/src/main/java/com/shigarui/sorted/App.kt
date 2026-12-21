@@ -50,7 +50,7 @@ class App : Application() {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
                 val name = "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
-                File(AppLog.dir(), name).writeText("Thread ${t.name}\n" + android.util.Log.getStackTraceString(e))
+                File(AppLog.dir(), name).writeText(LogScrubber.scrub("Thread ${t.name}\n" + android.util.Log.getStackTraceString(e)))
             } catch (_: Exception) {
             }
             prev?.uncaughtException(t, e)
