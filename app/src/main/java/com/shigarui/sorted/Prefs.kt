@@ -380,6 +380,16 @@ class Prefs(ctx: Context) {
         get() = sp.getString("last_backup_summary", "No backup yet")!!
         set(v) = sp.edit().putString("last_backup_summary", v).apply()
 
+    /** Which static headers/footers the user left collapsed (see [com.shigarui.sorted.ui.CollapsedBars]); kept across restarts, not part of backups. */
+    fun isBarCollapsed(key: String): Boolean =
+        com.shigarui.sorted.ui.CollapsedBars.contains(sp.getString("collapsed_bars", "") ?: "", key)
+
+    fun setBarCollapsed(key: String, collapsed: Boolean) {
+        val old = sp.getString("collapsed_bars", "") ?: ""
+        val new = com.shigarui.sorted.ui.CollapsedBars.with(old, key, collapsed)
+        if (new != old) sp.edit().putString("collapsed_bars", new).apply()
+    }
+
     /** The settings that go into a backup file (see [com.shigarui.sorted.data.SettingsBackup.PREF_KEYS]); never a secret. */
     fun backupPrefs(): Map<String, Any> {
         val all = sp.all

@@ -1328,9 +1328,9 @@ fun extractFolderName(archiveName: String): String {
     return n.replace(Regex("""\.part0*1$""", RegexOption.IGNORE_CASE), "").ifBlank { n }
 }
 
-/** The local archives among marked entries (folders, other files and remote entries are skipped). */
+/** The local archives among marked entries (folders, other files, remote entries and 2nd+ RAR volumes are skipped). */
 fun extractableArchives(files: List<FileEntry>): List<FileEntry> =
-    files.filter { it.storage == StorageType.LOCAL && !it.isDir && ArchiveFs.isBrowsableArchive(it.name) }
+    files.filter { it.storage == StorageType.LOCAL && !it.isDir && com.shigarui.sorted.rules.RuleMatcher.isExtractableArchive(it.name) }
 
 /**
  * One extract job per marked archive, each into its own folder inside [destDir] (`photos.zip` -> `<destDir>/photos`),

@@ -58,7 +58,7 @@ internal fun DocumentReader(request: ReaderRequest, close: () -> Unit) {
     var count by remember { mutableIntStateOf(0) }
     var size by rememberSaveable { mutableIntStateOf(if (pdf) 100 else 17) }
     var raw by rememberSaveable { mutableStateOf(!md) }
-    var collapsed by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberBarCollapsed(CollapsedBars.READER)
     val list = rememberLazyListState()
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()

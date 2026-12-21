@@ -109,7 +109,7 @@ private enum class GameTool(val title: String, val blurb: String, val icon: Imag
 /** Game tools for one folder on phone storage, an SD card or a USB drive (opened from the + menu). */
 @Composable
 fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Unit, updatesOnly: Boolean = false) {
-    var collapsed by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberBarCollapsed(CollapsedBars.GAME_TOOLS)
     var tool by remember { mutableStateOf<GameTool?>(if (updatesOnly) GameTool.UPDATES else null) }
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }

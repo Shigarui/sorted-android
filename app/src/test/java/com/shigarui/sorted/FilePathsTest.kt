@@ -223,7 +223,7 @@ class FilePathsTest {
     fun collapsibleBarsHelpIsSearchableAndIncludesBothControllerShortcuts() {
         val manual = com.shigarui.sorted.ui.ManualContent
         val entry = manual.filterSections("headers and footers").single { it.id == "files" }.entries.single()
-        for (term in listOf("R2", "L3", "bottom tabs", "restore", "both panes")) {
+        for (term in listOf("R2", "L3", "bottom tabs", "restore", "both panes", "remembers")) {
             assertTrue(term, entry.body.contains(term))
         }
     }
@@ -239,6 +239,30 @@ class FilePathsTest {
         )
         assertEquals(listOf("a.zip", "b.7z", "c.tar.gz"), extractableArchives(marked).map { it.name })
         assertTrue(extractableArchives(listOf(entry("notes.txt"))).isEmpty())
+    }
+
+    @Test
+    fun multiSelectExtractSkipsLaterRarVolumes() {
+        val marked = listOf(entry("game.part1.rar"), entry("game.part2.rar"), entry("game.part3.rar"), entry("solo.rar"))
+        assertEquals(listOf("game.part1.rar", "solo.rar"), extractableArchives(marked).map { it.name })
+        assertEquals(listOf("/sd/out/game", "/sd/out/solo"), extractJobsFor(marked, "/sd/out").map { it.destDir.replace('\\', '/') })
+    }
+
+    @Test
+    fun collapsedBarsAreStoredAsAKeyList() {
+        val bars = com.shigarui.sorted.ui.CollapsedBars
+        var stored = ""
+        assertFalse(bars.contains(stored, "files"))
+        stored = bars.with(stored, "files", true)
+        stored = bars.with(stored, "tabs", true)
+        stored = bars.with(stored, "files", true) // no duplicate
+        assertEquals("tabs,files", stored)
+        assertTrue(bars.contains(stored, "files") && bars.contains(stored, "tabs"))
+        assertFalse(bars.contains(stored, "file")) // exact keys only
+        stored = bars.with(stored, "tabs", false)
+        assertEquals("files", stored)
+        assertEquals("", bars.with(stored, "files", false))
+        assertEquals("", bars.with("", "rules", false))
     }
 
     @Test

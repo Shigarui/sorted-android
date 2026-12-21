@@ -306,7 +306,7 @@ fun FilesScreen(
     var foldersFirst by remember { mutableStateOf(App.prefs.foldersFirst) }
     var showHidden by remember { mutableStateOf(App.prefs.showHidden) }
     var stackedCompact by remember { mutableStateOf(App.prefs.stackedDualPaneOnCompact) }
-    var collapsed by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberBarCollapsed(CollapsedBars.FILES)
 
     // Dialog / modal states
     var contextEntry by remember { mutableStateOf<Pair<PaneState, FileEntry>?>(null) }

@@ -91,6 +91,8 @@ import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.storage.ShizukuBridge
 import com.shigarui.sorted.ui.ActivityScreen
 import com.shigarui.sorted.ui.BarToggle
+import com.shigarui.sorted.ui.CollapsedBars
+import com.shigarui.sorted.ui.rememberBarCollapsed
 import com.shigarui.sorted.ui.FilesScreen
 import com.shigarui.sorted.ui.GradientBackground
 import com.shigarui.sorted.ui.ManualScreen
@@ -256,7 +258,7 @@ class MainActivity : ComponentActivity() {
         val tab = MainTab.entries.firstOrNull { it.name == tabName } ?: MainTab.FILES
         fun setTab(next: MainTab) { tabName = next.name }
         var showManual by rememberSaveable { mutableStateOf(false) }
-        var tabsCollapsed by rememberSaveable { mutableStateOf(false) }
+        var tabsCollapsed by rememberBarCollapsed(CollapsedBars.TABS)
         var showStorage by rememberSaveable { mutableStateOf(false) }
 
         // App-scoped panes survive rotation, fold/unfold, and any Activity recreation

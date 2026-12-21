@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +34,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.FileProvider
+import com.shigarui.sorted.App
 import com.shigarui.sorted.storage.FileKind
 import java.io.File
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+/** Keys for the bars that can be collapsed; the choice is remembered across restarts. */
+internal object CollapsedBars {
+    const val FILES = "files"
+    const val RULES = "rules"
+    const val MANUAL = "manual"
+    const val GAME_TOOLS = "game_tools"
+    const val TABS = "tabs"
+    const val READER = "reader"
+
+    /** Pure helpers over the stored comma-separated list, so they can be unit-tested. */
+    fun contains(stored: String, key: String): Boolean = stored.split(',').any { it == key }
+
+    fun with(stored: String, key: String, collapsed: Boolean): String {
+        val keys = stored.split(',').filter { it.isNotEmpty() && it != key }
+        return (if (collapsed) keys + key else keys).joinToString(",")
+    }
+}
+
+private class PersistedBarState(private val key: String) : MutableState<Boolean> {
+    private val inner = mutableStateOf(App.prefs.isBarCollapsed(key))
+    override var value: Boolean
+        get() = inner.value
+        set(v) {
+            inner.value = v
+            App.prefs.setBarCollapsed(key, v)
+        }
+    override fun component1(): Boolean = value
+    override fun component2(): (Boolean) -> Unit = { value = it }
+}
+
+/** Collapsed state for a static bar that survives rotation and app restarts (stored in [com.shigarui.sorted.Prefs]). */
+@Composable
+internal fun rememberBarCollapsed(key: String): MutableState<Boolean> = remember(key) { PersistedBarState(key) }
 
 /** Point toward the edge to collapse, back toward the content to restore. */
 @Composable
