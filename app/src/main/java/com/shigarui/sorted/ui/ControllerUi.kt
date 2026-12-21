@@ -118,6 +118,8 @@ fun QuickAccessDialog(
 fun SelectionActionsDialog(
     count: Int, otherPaneNumber: Int, canZip: Boolean, allSelected: Boolean,
     onRename: (() -> Unit)?,
+    /** Archives among the marked files, and what to do with them (null hides the row). */
+    archiveCount: Int = 0, onExtractHere: (() -> Unit)? = null, onExtractToOther: (() -> Unit)? = null,
     onCopy: () -> Unit, onMove: () -> Unit, onCut: () -> Unit, onZip: () -> Unit, onDelete: () -> Unit,
     onToggleAll: () -> Unit, onClear: () -> Unit, onDismiss: () -> Unit,
 ) {
@@ -133,6 +135,9 @@ fun SelectionActionsDialog(
                 MenuRow("Cut (paste anywhere)", onClick = onCut)
                 if (onRename != null) MenuRow("Bulk rename…", onClick = onRename)
                 if (canZip) MenuRow("ZIP here", onClick = onZip)
+                val archives = if (archiveCount == 1) "1 archive" else "$archiveCount archives"
+                if (onExtractHere != null) MenuRow("Extract $archives here", onClick = onExtractHere)
+                if (onExtractToOther != null) MenuRow("Extract $archives to pane $otherPaneNumber", onClick = onExtractToOther)
                 MenuRow("Delete…", onClick = onDelete)
                 MenuRow(if (allSelected) "Select none" else "Select all", onClick = onToggleAll)
                 MenuRow("Clear marks", onClick = onClear)

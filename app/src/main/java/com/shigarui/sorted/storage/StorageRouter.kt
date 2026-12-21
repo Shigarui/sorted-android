@@ -1327,3 +1327,14 @@ fun extractFolderName(archiveName: String): String {
     n = FilePaths.baseName(n)
     return n.replace(Regex("""\.part0*1$""", RegexOption.IGNORE_CASE), "").ifBlank { n }
 }
+
+/** The local archives among marked entries (folders, other files and remote entries are skipped). */
+fun extractableArchives(files: List<FileEntry>): List<FileEntry> =
+    files.filter { it.storage == StorageType.LOCAL && !it.isDir && ArchiveFs.isBrowsableArchive(it.name) }
+
+/**
+ * One extract job per marked archive, each into its own folder inside [destDir] (`photos.zip` -> `<destDir>/photos`),
+ * the same layout as the single-archive "Extract here". Existing files are kept (rename on conflict).
+ */
+fun extractJobsFor(files: List<FileEntry>, destDir: String): List<ExtractJobRequest> =
+    extractableArchives(files).map { ExtractJobRequest(it.path, File(destDir, extractFolderName(it.name)).path) }

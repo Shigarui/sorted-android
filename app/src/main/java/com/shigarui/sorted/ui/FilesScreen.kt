@@ -127,6 +127,8 @@ import com.shigarui.sorted.storage.CompressionLevel
 import com.shigarui.sorted.storage.DiscJob
 import androidx.compose.material.icons.filled.Album
 import com.shigarui.sorted.storage.ExtractJobRequest
+import com.shigarui.sorted.storage.extractJobsFor
+import com.shigarui.sorted.storage.extractableArchives
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileIndex
 import com.shigarui.sorted.storage.FileClipboard
@@ -524,8 +526,21 @@ fun FilesScreen(
             return@let
         }
         val other = if (pane.id == 0) 2 else 1
+        val otherPane = if (pane.id == 0) rightPane else leftPane
+        val archives = extractableArchives(files)
+        fun extractTo(dest: String) {
+            val jobs = extractJobsFor(archives, dest)
+            jobs.forEach { TransferManager.enqueue(ctx, it) }
+            pane.selectedPaths = emptySet()
+            selectionMenu = null
+            toast(ctx, "Extracting ${jobs.size} archive(s) into ${FilePaths.name(dest)}")
+        }
         SelectionActionsDialog(
             count = files.size, otherPaneNumber = other,
+            archiveCount = archives.size,
+            onExtractHere = if (archives.isNotEmpty() && pane.storage == StorageType.LOCAL) ({ extractTo(pane.path) }) else null,
+            onExtractToOther = if (archives.isNotEmpty() && otherPane.storage == StorageType.LOCAL && !otherPane.inArchive)
+                ({ extractTo(otherPane.path) }) else null,
             canZip = pane.storage == StorageType.LOCAL && !pane.inArchive,
             onRename = if (files.isNotEmpty() && !pane.inArchive && files.all {
                 it.storage == StorageType.LOCAL && !ShizukuBridge.isProtectedAndroidDir(it.path)

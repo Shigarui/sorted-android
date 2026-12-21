@@ -6,6 +6,8 @@ import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileKind
 import com.shigarui.sorted.storage.FilePaths
 import com.shigarui.sorted.storage.ShizukuBridge
+import com.shigarui.sorted.storage.extractJobsFor
+import com.shigarui.sorted.storage.extractableArchives
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -224,6 +226,41 @@ class FilePathsTest {
         for (term in listOf("R2", "L3", "bottom tabs", "restore", "both panes")) {
             assertTrue(term, entry.body.contains(term))
         }
+    }
+
+    private fun entry(name: String, dir: String = "/sd/in", isDir: Boolean = false, storage: StorageType = StorageType.LOCAL) =
+        FileEntry(storage, "$dir/$name", name, isDir)
+
+    @Test
+    fun multiSelectExtractKeepsOnlyLocalArchives() {
+        val marked = listOf(
+            entry("a.zip"), entry("notes.txt"), entry("folder.zip", isDir = true),
+            entry("b.7z"), entry("c.tar.gz"), entry("remote.zip", storage = StorageType.NAS_WEBDAV),
+        )
+        assertEquals(listOf("a.zip", "b.7z", "c.tar.gz"), extractableArchives(marked).map { it.name })
+        assertTrue(extractableArchives(listOf(entry("notes.txt"))).isEmpty())
+    }
+
+    @Test
+    fun multiSelectExtractMakesOneFolderPerArchiveInTheDestination() {
+        val marked = listOf(entry("photos.zip"), entry("src.tar.gz"), entry("game.part1.rar"), entry("readme.md"))
+        val jobs = extractJobsFor(marked, "/sd/out")
+        assertEquals(
+            listOf("/sd/in/photos.zip", "/sd/in/src.tar.gz", "/sd/in/game.part1.rar"),
+            jobs.map { it.archivePath },
+        )
+        assertEquals(
+            listOf("/sd/out/photos", "/sd/out/src", "/sd/out/game"),
+            jobs.map { it.destDir.replace('\\', '/') },
+        )
+        assertTrue(jobs.all { it.entries == null })
+    }
+
+    @Test
+    fun multiSelectExtractIsInTheManual() {
+        val body = com.shigarui.sorted.ui.ManualContent.filterSections("several archives at once")
+            .single { it.id == "files" }.entries.single().body
+        assertTrue(body.contains("Extract archives here"))
     }
 
     @Test

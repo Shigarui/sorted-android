@@ -183,7 +183,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Multi-Select, Clipboard & Actions",
-                    "Tap any file/folder icon to start multi-select. Tap the Select All button in the selection bar (or Sort menu → 'Select all in this pane') to pick everything in the folder; tap it again to clear. Use Cut or Copy, navigate anywhere (Local, Android/data, SAF, NAS, or Cloud), and tap Paste Here. Long-press any item for Rename, Zip/Unzip, Properties, Share, Install APK, or Create Auto-Sort Rule.",
+                    "Tap any file/folder icon to start multi-select. Tap the Select All button in the selection bar (or Sort menu → 'Select all in this pane') to pick everything in the folder; tap it again to clear. Use Cut or Copy, navigate anywhere (Local, Android/data, SAF, NAS, or Cloud), and tap Paste Here. To unpack several archives at once, mark them and tap the \"N selected\" label (or press Y): Extract archives here or Extract archives to the other pane puts each archive in its own folder named after it; existing files are kept. Long-press any item for Rename, Zip/Unzip, Properties, Share, Install APK, or Create Auto-Sort Rule.",
                 ),
                 ManualEntry(
                     "Sort Per Folder",
