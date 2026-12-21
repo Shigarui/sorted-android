@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             ui.message = null
         }
         if (ui.showTrash) com.shigarui.sorted.ui.TrashDialog(onDismiss = { ui.showTrash = false })
+        if (ui.showFeedback) com.shigarui.sorted.ui.FeedbackDialog(close = { ui.showFeedback = false })
         // First launch: the setup wizard (skippable; Settings and the Manual open it again)
         LaunchedEffect(Unit) { if (!App.prefs.setupDone) ui.showSetup = true }
         if (ui.showSetup) com.shigarui.sorted.ui.SetupWizard(

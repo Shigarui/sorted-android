@@ -76,5 +76,18 @@ object FeedbackReport {
     /** File name for the saved report, e.g. sorted-feedback-20261220-101500.txt. */
     fun fileName(stamp: String): String = "sorted-feedback-$stamp.txt"
 
+    /**
+     * Where the "Capture a screen" bar sits inside the visible window: centred, [marginPx] from the top or the bottom
+     * (clear of the top bar or the bottom tabs), and always fully on screen.
+     */
+    fun captureBarOffset(windowW: Int, windowH: Int, barW: Int, barH: Int, onTop: Boolean, marginPx: Int): Pair<Int, Int> {
+        val x = ((windowW - barW) / 2).coerceAtLeast(0)
+        val y = (if (onTop) marginPx else windowH - barH - marginPx).coerceIn(0, (windowH - barH).coerceAtLeast(0))
+        return x to y
+    }
+
+    /** File name for a captured screen, kept in the app cache until the form closes. */
+    fun captureName(millis: Long): String = "capture-$millis.png"
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 }

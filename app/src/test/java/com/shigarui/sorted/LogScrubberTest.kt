@@ -144,4 +144,23 @@ class LogScrubberTest {
         assertEquals(1, r.counts["password or key"])
         assertEquals(3, r.total)
     }
+    /**
+     * Android compiles regexes with ICU, which reads "[:" as the start of a POSIX class like [:alpha:] and throws
+     * "Incorrect Unicode property". The desktop JVM accepts it, so only this source check catches it before a phone does
+     * (1.0.26 shipped "[:-]" in the MAC rule and the scrubber failed to load on the device).
+     */
+    @Test
+    fun noRegexCharacterClassStartsWithAColon() {
+        val root = java.io.File("src/main/java")
+        assertTrue("run from the app module", root.isDirectory)
+        val colonClass = Regex("""(?<!\\)\[\^?:(?![a-z]+:\])""")
+        val bad = root.walk().filter { it.extension == "kt" }.flatMap { f ->
+            f.readLines().withIndex()
+                .filter { (_, line) -> ("Regex(" in line || "toRegex" in line || "Pattern.compile" in line) && colonClass.containsMatchIn(line) }
+                .map { (i, _) -> "${f.name}:${i + 1}" }
+        }.toList()
+        assertTrue("character classes starting with ':' break on Android: $bad", bad.isEmpty())
+        assertTrue(colonClass.containsMatchIn("""Regex("(?:[0-9a-f]{2}[:-]){5}")"""))
+        assertFalse(colonClass.containsMatchIn("""Regex("(?:[0-9a-f]{2}[-:]){5}")"""))
+    }
 }

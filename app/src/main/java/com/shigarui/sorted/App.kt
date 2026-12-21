@@ -51,7 +51,8 @@ class App : Application() {
             try {
                 val name = "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
                 File(AppLog.dir(), name).writeText(LogScrubber.scrub("Thread ${t.name}\n" + android.util.Log.getStackTraceString(e)))
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // Never let the crash report itself (or a broken privacy filter) stop Android's own crash handling.
             }
             prev?.uncaughtException(t, e)
         }

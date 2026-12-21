@@ -18,6 +18,8 @@ object UiRequests {
     /** Open the setup wizard (first launch, Settings → Setup wizard, the Manual). */
     var showSetup by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
+    /** Settings → Send feedback. Hosted by Root (not Settings) so the draft survives "Capture a screen" on another tab. */
+    var showFeedback by mutableStateOf(false)
 
     fun handle(link: DeepLink) {
         val pane = App.leftPane

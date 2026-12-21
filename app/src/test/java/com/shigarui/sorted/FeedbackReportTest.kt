@@ -71,4 +71,31 @@ class FeedbackReportTest {
             assertTrue(query, manual.filterSections(query).any { it.id == "themes_diag" })
         }
     }
+    @Test
+    fun captureBarSitsCentredAboveTheTabsOrBelowTheTopBar() {
+        assertEquals(100 to 820, FeedbackReport.captureBarOffset(720, 1000, 520, 100, onTop = false, marginPx = 80))
+        assertEquals(100 to 64, FeedbackReport.captureBarOffset(720, 1000, 520, 100, onTop = true, marginPx = 64))
+    }
+
+    @Test
+    fun captureBarStaysOnScreenWhenTheWindowIsSmall() {
+        // Short landscape window: the margin would push it off the top, so it is clamped.
+        assertEquals(0 to 0, FeedbackReport.captureBarOffset(400, 150, 600, 140, onTop = false, marginPx = 88))
+        assertEquals(0 to 10, FeedbackReport.captureBarOffset(400, 150, 600, 140, onTop = true, marginPx = 88))
+        // Taller than the window: pinned to the top.
+        assertEquals(0 to 0, FeedbackReport.captureBarOffset(400, 100, 400, 140, onTop = true, marginPx = 20))
+    }
+
+    @Test
+    fun captureFilesArePngsNamedByTime() {
+        assertEquals("capture-1734700000000.png", FeedbackReport.captureName(1734700000000))
+    }
+
+    @Test
+    fun manualExplainsCaptureAScreen() {
+        val manual = com.shigarui.sorted.ui.ManualContent
+        for (query in listOf("Capture a screen", "press Select")) {
+            assertTrue(query, manual.filterSections(query).any { it.id == "themes_diag" })
+        }
+    }
 }

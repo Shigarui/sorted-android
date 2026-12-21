@@ -8,6 +8,7 @@ import com.shigarui.sorted.ui.StickStepper
 import com.shigarui.sorted.ui.TriggerPress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControllerTest {
@@ -103,5 +104,25 @@ class ControllerTest {
         assertEquals(false, t.update(1f))
         assertEquals(false, t.update(0.1f))
         assertEquals(true, t.update(1f))
+    }
+    @Test fun selectTakesTheFeedbackCaptureWhileTheBarIsUp() {
+        val sent = mutableListOf<Cmd>()
+        var captures = 0
+        Controller.filesOwner = false
+        Controller.onOtherTab = { sent += it; true }
+        try {
+            Controller.onCapture = { captures++ }
+            assertTrue(Controller.send(Cmd.SELECT))
+            assertTrue(Controller.send(Cmd.L)) // other buttons still navigate
+            assertEquals(1, captures)
+            assertEquals(listOf(Cmd.L), sent)
+            Controller.onCapture = null
+            Controller.send(Cmd.SELECT)
+            assertEquals(1, captures)
+            assertEquals(listOf(Cmd.L, Cmd.SELECT), sent)
+        } finally {
+            Controller.onCapture = null
+            Controller.onOtherTab = null
+        }
     }
 }

@@ -40,6 +40,9 @@ object Controller {
     /** Elsewhere: L/R step through the main tabs, B goes back to Files. Set by MainActivity's Root. */
     @Volatile var onOtherTab: ((Cmd) -> Boolean)? = null
 
+    /** Send feedback → Capture a screen is waiting: Select / Start takes the capture instead of opening the menu. */
+    @Volatile var onCapture: (() -> Unit)? = null
+
     /** Shows hints: auto (after controller input), always, off. */
     val hintsVisible: Boolean get() = when (App.prefs.controllerHints) {
         "always" -> true
@@ -99,8 +102,9 @@ object Controller {
     }
 
     /** Files gets everything while it's in front; otherwise the tab / drawer handler decides. */
-    private fun send(cmd: Cmd): Boolean {
+    internal fun send(cmd: Cmd): Boolean {
         inUse = true
+        if (cmd == Cmd.SELECT) onCapture?.let { it(); return true }
         return if (filesOwner) { _commands.tryEmit(cmd); true } else onOtherTab?.invoke(cmd) == true
     }
 

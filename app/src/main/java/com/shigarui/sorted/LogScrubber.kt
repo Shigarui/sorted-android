@@ -29,12 +29,12 @@ object LogScrubber {
     private val rules: List<Rule> = listOf(
         Rule("private key", Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(-----END [A-Z ]*PRIVATE KEY-----|\\z)")) { "[private key]" },
         Rule("login in a link", Regex("(?i)\\b([a-z][a-z0-9+.-]*://)[^/\\s@:\"']+(:[^/\\s@\"']*)?@")) { "${it.groupValues[1]}$SECRET@" },
-        Rule("authorization header", Regex("(?i)\\b((?:proxy-)?authorization)(\\s*[:=]\\s*)(?:(bearer|basic|token|digest)\\s+)?[^\\s,;\"']+")) {
+        Rule("authorization header", Regex("(?i)\\b((?:proxy-)?authorization)(\\s*[=:]\\s*)(?:(bearer|basic|token|digest)\\s+)?[^\\s,;\"']+")) {
             it.groupValues[1] + it.groupValues[2] + (it.groupValues[3].takeIf { s -> s.isNotEmpty() }?.let { s -> "$s " } ?: "") + SECRET
         },
         Rule("bearer token", Regex("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{8,}")) { "${it.groupValues[1]} $SECRET" },
         Rule("cookie", Regex("(?i)\\b((?:set-)?cookie)\\s*:\\s*[^\\r\\n]+")) { "${it.groupValues[1]}: $SECRET" },
-        Rule("password or key", Regex("(?i)([\"']?)\\b($SECRET_NAMES)\\1(\\s*[:=]\\s*)([\"']?)(?!\\[redacted])[^\\s\"'&,;}<>]+")) {
+        Rule("password or key", Regex("(?i)([\"']?)\\b($SECRET_NAMES)\\1(\\s*[=:]\\s*)([\"']?)(?!\\[redacted])[^\\s\"'&,;}<>]+")) {
             it.groupValues[1] + it.groupValues[2] + it.groupValues[1] + it.groupValues[3] + it.groupValues[4] + SECRET
         },
         // Link parameters: OAuth codes and signatures; RetroAchievements z = user name, y = web API key.
@@ -51,7 +51,7 @@ object LogScrubber {
         Rule("private host name", Regex("(?i)\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(ts\\.net|duckdns\\.org|synology\\.me|myqnapcloud\\.com|quickconnect\\.to|myds\\.me|dyndns\\.org|no-ip\\.org|ddns\\.net)\\b")) {
             "[private-host].${it.groupValues[1].lowercase()}"
         },
-        Rule("MAC address", Regex("(?i)(?<![0-9a-f:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:])")) { "[mac]" },
+        Rule("MAC address", Regex("(?i)(?<![0-9a-f:])(?:[0-9a-f]{2}[-:]){5}[0-9a-f]{2}(?![0-9a-f:])")) { "[mac]" },
         Rule("IP address", Regex("(?i)\\b(fd7a:115c:a1e0|fe80)(?::[0-9a-f]{0,4}){1,7}")) { "[ip6]" },
         Rule("IP address", Regex("(?<![\\w.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?!\\.?\\d)(?![A-Za-z_])")) { m -> ipLabel(m) },
     )

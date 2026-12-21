@@ -71,8 +71,6 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
     val prefs = App.prefs
     val nasLink by App.nas.link.collectAsState()
     val savedConnections by App.connections.connections.collectAsState()
-    var showFeedback by remember { mutableStateOf(false) }
-    if (showFeedback) FeedbackDialog(close = { showFeedback = false })
 
     var lanUrl by remember { mutableStateOf(prefs.nasLanUrl) }
     var remoteUrl by remember { mutableStateOf(prefs.nasRemoteUrl) }
@@ -844,7 +842,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AccentButton("Send feedback", icon = Icons.Filled.Feedback) { showFeedback = true }
+                    AccentButton("Send feedback", icon = Icons.Filled.Feedback) { UiRequests.showFeedback = true }
                     FrostButton("Export activity log", icon = Icons.Filled.Share) {
                         (ctx as? Activity)?.let { Diagnostics.export(it) }
                     }

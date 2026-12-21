@@ -23,13 +23,17 @@ object AppLog {
 
     fun dir(): File = logDir ?: File(".")
 
+    /** Written instead of a line when [LogScrubber] fails, so nothing private slips through uncleaned. */
+    internal const val HIDDEN = "[line hidden: the privacy filter failed]"
+
     fun i(tag: String, msg: String) = write("I", tag, msg, null)
     fun w(tag: String, msg: String) = write("W", tag, msg, null)
     fun e(tag: String, msg: String, t: Throwable? = null) = write("E", tag, msg, t)
 
     private fun write(level: String, tag: String, raw: String, t: Throwable?) {
-        val msg = runCatching { LogScrubber.scrub(raw) }.getOrDefault(raw)
-        val trace = if (t != null) runCatching { LogScrubber.scrub(Log.getStackTraceString(t)) }.getOrNull() else null
+        // Fail closed: if the privacy filter ever breaks, the line is hidden rather than written uncleaned.
+        val msg = runCatching { LogScrubber.scrub(raw) }.getOrDefault(HIDDEN)
+        val trace = if (t != null) runCatching { LogScrubber.scrub(Log.getStackTraceString(t)) }.getOrDefault(HIDDEN) else null
         runCatching {
             when (level) {
                 "E" -> Log.e("Sorted/$tag", if (trace != null) "$msg\n$trace" else msg)
