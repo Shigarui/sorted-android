@@ -114,6 +114,8 @@ internal fun AvailableUpdates(
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message.isNotBlank()) Text(message, color = Pal.Text)
+                if (AppFeeds.gate?.keyRejected == true)
+                    Text("GitHub no longer accepts your key, so Sorted is using public access. Replace it in Manage watches.", color = Pal.Gold)
                 if (left != null) Text("GitHub checks left this hour · $left", color = Pal.Dim)
                 if (failed > 0) Text("$failed checks failed. Open Manage watches for details.", color = Pal.Gold)
                 if (otherStaged > 0) Text("$otherStaged other downloaded APK${if (otherStaged == 1) "" else "s"} need review in Manage watches.", color = Pal.Silver)

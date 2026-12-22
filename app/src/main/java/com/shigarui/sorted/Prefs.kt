@@ -338,6 +338,16 @@ class Prefs(ctx: Context) {
         get() = Secure.decrypt(sp.getString("ra_key", "") ?: "")
         set(v) = sp.edit().putString("ra_key", if (v.isBlank()) "" else Secure.encrypt(v.trim())).apply()
 
+    /** Optional GitHub key, Keystore-encrypted like the NAS password. Read for every request, so the last one is kept open. */
+    var githubKey: String
+        get() {
+            val stored = sp.getString("github_key", "") ?: ""
+            githubOpen?.let { (from, key) -> if (from == stored) return key }
+            return Secure.decrypt(stored).also { githubOpen = stored to it }
+        }
+        set(v) = sp.edit().putString("github_key", Secure.encrypt(v.trim())).apply()
+    @Volatile private var githubOpen: Pair<String, String>? = null
+
     // --- Trash
     /** Deletes on phone storage go to `.SortedTrash` for [TRASH_DAYS] days instead of being permanent. */
     var useTrash: Boolean
@@ -419,7 +429,7 @@ class Prefs(ctx: Context) {
         nasLanUrl, nasRemoteUrl, nasUser, nasPassword,
         gdriveAccessToken, gdriveFolderId, dropboxAccessToken, onedriveAccessToken,
         customWebDavUrl, customWebDavUser, customWebDavPassword,
-        raUser, raKey, localShellToken, adbPrivateKeyB64,
+        raUser, raKey, githubKey, localShellToken, adbPrivateKeyB64,
     ).filter { it.isNotBlank() }
 
     fun encryptSecret(plain: String): String = Secure.encrypt(plain)

@@ -83,6 +83,10 @@ internal object AppFeeds {
     open class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
     private class TooLarge : CheckError("GitHub sent a page that is too large for Sorted to read.")
 
+    // Closing a response can touch the network, which Android forbids on the screen's thread.
+    internal suspend fun testKey(): GithubGate.KeyTest =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { checkNotNull(gate).testKey(http) }
+
     private data class Page(val raw: String, val etag: String?, val time: Long)
     private val pages = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Page>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
@@ -144,7 +148,8 @@ internal object AppFeeds {
             if (memory != null && now() - memory.time in 0L until 15_000_000_000L) return memory.raw
             val cached = memory ?: load(path)
             val feed = feed.takeIf { !stable }
-            val look = if (fresh) null else feed?.look(client, id, path, cached?.etag)
+            // With a key an unchanged page costs nothing, so the slower and less exact feed is not needed.
+            val look = if (fresh || gate?.signedIn == true) null else feed?.look(client, id, path, cached?.etag)
             if (look?.unchanged == true && cached != null) return cached.raw.also { pages[path] = cached.copy(time = now()) }
             val request = Request.Builder().url("https://api.github.com/repos/$path")
                 .header("User-Agent", ReleaseSources.UA)

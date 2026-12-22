@@ -386,6 +386,7 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
         } else {
             item {
                 CheckSettings(refresh)
+                GithubKeySettings()
                 if (transfers.any { it.title.startsWith("App update · ") } || staged.values.any { it.ready != null })
                     Text("Finish or discard staged APKs before syncing the list.", color = Pal.Silver)
                 Text("Check sources, then open Details to choose an APK. Downloads appear in the Files queue. Review signatures here before installing.", color = Pal.Dim)

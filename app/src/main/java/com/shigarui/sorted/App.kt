@@ -145,6 +145,7 @@ class App : Application() {
         return com.shigarui.sorted.games.GithubGate(
             githubStore("github_gate"),
             network = { runCatching { connectivity.activeNetwork?.networkHandle?.toString() }.getOrNull().orEmpty() },
+            token = { prefs.githubKey },
         )
     }
 

@@ -30,8 +30,12 @@ class GithubGateTest {
 
     /** A new gate on the same storage, as after a restart. */
     private fun start() = GithubGate(store, { network }) { clock }.also { AppFeeds.gate = it }
+    private var key = ""
+    private val auth = mutableListOf<String?>()
+    private fun signIn(value: String) = GithubGate(store, { network }, { key }) { clock }.also { key = value; AppFeeds.gate = it }
     private fun client(reply: (Request) -> Reply) = OkHttpClient.Builder().addInterceptor {
         sent += it.request().url
+        auth += it.request().header("Authorization")
         val r = reply(it.request())
         Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).message("x").code(r.code)
             .apply { r.headers.forEach { (k, v) -> header(k, v) } }.body(r.body.toResponseBody()).build()
@@ -140,6 +144,105 @@ class GithubGateTest {
         val all = client { Reply(200, huge) }
         assertEquals("GitHub sent a page that is too large for Sorted to read.",
             refused { AppFeeds.github("gate/huge2", Channel.Stable, all) { true } }.reason)
+    }
+
+    @Test fun keyIsSentOnlyToTheApiAndNeverStoredByTheGate() = runTest {
+        val gate = signIn("secret_key_one")
+        val c = client { Reply(200, page, allowance(4999)) }
+        AppFeeds.page("key/ok", c)
+        assertEquals(listOf<String?>("Bearer secret_key_one"), auth)
+        assertEquals(4999, gate.left())
+        for (url in listOf("https://github.com/", "https://api.github.com.example.com/", "http://api.github.com/"))
+            try { gate.send(c, Request.Builder().url(url).build()); fail(url) } catch (_: IllegalArgumentException) { }
+        assertEquals(1, sent.size)
+        assertFalse(store.map.toString().contains("secret_key_one"))
+    }
+
+    @Test fun keyAndPublicAccessHaveSeparateWaits() = runTest {
+        val c = client { if (it.header("Authorization") == null) Reply(403, "{}", allowance(0)) else Reply(200, page, allowance(4000)) }
+        stopped { AppFeeds.page("key/anon", c) }
+        val gate = signIn("k1")
+        assertNull(gate.resumeAt())
+        AppFeeds.page("key/user", c)
+        network = "mobile" // an account's allowance follows it to another network
+        assertEquals(4000, gate.left())
+        key = "k2"
+        assertNull(gate.left()) // another account
+        key = ""
+        network = "wifi"
+        assertNotNull(gate.resumeAt())
+    }
+
+    @Test fun limitOnAKeyWaitsInsteadOfUsingUpPublicAccess() = runTest {
+        val gate = signIn("k1")
+        val c = client { Reply(403, "{}", allowance(0)) }
+        stopped { AppFeeds.page("key/limit", c) }
+        stopped { AppFeeds.page("key/limit2", c) }
+        assertEquals(listOf<String?>("Bearer k1"), auth)
+        assertTrue(gate.signedIn)
+    }
+
+    @Test fun rejectedKeyFallsBackOnceUntilItIsReplaced() = runTest {
+        val gate = signIn("bad")
+        val c = client { if (it.header("Authorization") == "Bearer bad") Reply(401) else Reply(200, page, allowance(50)) }
+        AppFeeds.page("key/bad", c)
+        AppFeeds.page("key/bad2", c)
+        assertEquals(listOf("Bearer bad", null, null), auth)
+        assertTrue(gate.keyRejected); assertFalse(gate.signedIn)
+        assertEquals(50, gate.left())
+        key = "good"
+        assertTrue(gate.signedIn); assertFalse(gate.keyRejected)
+    }
+
+    @Test fun ownerThatRefusesKeysIsReadPublicly() = runTest {
+        val gate = signIn("k1")
+        var public = Reply(200, page, allowance(50))
+        val c = client { if (it.header("Authorization") != null) Reply(403, "Resource not accessible by personal access token", allowance(4000)) else public }
+        AppFeeds.page("key/org", c)
+        assertEquals(listOf("Bearer k1", null), auth)
+        assertTrue(gate.signedIn)
+        public = Reply(403, "{}", allowance(0))
+        assertEquals("GitHub access limited. Retry in 10 min.", stopped { AppFeeds.page("key/org2", c) }.reason)
+        assertNull(gate.resumeAt()) // other projects still go through with the key
+        public = Reply(403, "blocked", allowance(40))
+        clock += 601_000
+        assertFalse(refused { AppFeeds.page("key/org3", c) }.stop)
+    }
+
+    @Test fun keySkipsTheFreeFeed() = runTest {
+        AppFeeds.feed = ReleaseFeed(Memory()) { clock }
+        try {
+            val c = client { Reply(200, page, allowance(50)) }
+            signIn("k1")
+            AppFeeds.page("key/feed", c)
+            assertEquals(listOf("api.github.com"), sent.map { it.host })
+            key = ""
+            AppFeeds.page("key/feed2", c)
+            assertEquals(listOf("api.github.com", "github.com", "api.github.com"), sent.map { it.host })
+        } finally { AppFeeds.feed = null }
+    }
+
+    @Test fun testingAKeyReportsWhatGithubSaid() = runTest {
+        val gate = signIn("k1")
+        var reply = Reply(200, "{}", allowance(4999))
+        val c = client { if (it.header("Authorization") == null) Reply(200, "{}", allowance(60)) else reply }
+        assertEquals(GithubGate.KeyTest.WORKS, gate.testKey(c))
+        assertEquals("/rate_limit", sent.single().encodedPath)
+        reply = Reply(200, "{}", allowance(4999) + ("X-OAuth-Scopes" to "repo"))
+        assertEquals(GithubGate.KeyTest.BROAD, gate.testKey(c))
+        reply = Reply(401)
+        assertEquals(GithubGate.KeyTest.REJECTED, gate.testKey(c))
+        reply = Reply(200, "{}", allowance(4999))
+        assertEquals(GithubGate.KeyTest.WORKS, gate.testKey(c)) // testing again gives a rejected key another try
+        reply = Reply(500)
+        try { gate.testKey(c); fail() } catch (_: java.io.IOException) { }
+    }
+
+    @Test fun onlyKeyShapedTextIsAccepted() {
+        assertTrue(GithubGate.looksLikeKey("github_pat_" + "a1B2_".repeat(16)))
+        assertTrue(GithubGate.looksLikeKey("ghp_" + "a".repeat(36)))
+        for (bad in listOf("", "hunter2", "https://github.com/settings/tokens", "ghp_" + "a".repeat(30) + "\n", "ghp_ " + "a".repeat(36)))
+            assertFalse(bad, GithubGate.looksLikeKey(bad))
     }
 
     @Test fun waitingKeepsEarlierState() {

@@ -60,12 +60,12 @@ class SettingsBackupTest {
             sample().copy(
                 prefs = mapOf(
                     "show_hidden" to true,
-                    "nas_pass" to "hunter2", "gdrive_token" to "tok", "adb_priv_key" to "key", "ra_key" to "k",
+                    "nas_pass" to "hunter2", "gdrive_token" to "tok", "adb_priv_key" to "key", "ra_key" to "k", "github_key" to "ghk",
                     "custom_webdav_pass" to "pw", "local_shell_token" to "t", "remote_connections" to "[{\"pass\":\"x\"}]",
                 ),
             ),
         )
-        for (secret in listOf("hunter2", "\"tok\"", "adb_priv_key", "ra_key", "custom_webdav_pass", "local_shell_token", "remote_connections", "nas_pass")) {
+        for (secret in listOf("hunter2", "\"tok\"", "adb_priv_key", "ra_key", "github_key", "ghk", "custom_webdav_pass", "local_shell_token", "remote_connections", "nas_pass")) {
             assertFalse("leaked $secret", text.contains(secret))
         }
         assertTrue(text.contains("show_hidden"))
