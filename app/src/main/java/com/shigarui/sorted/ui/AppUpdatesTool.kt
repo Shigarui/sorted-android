@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -415,8 +416,15 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                 var options by remember(id) { mutableStateOf(false) }
                 val previous = seen[id] ?: prefs.getString("seen:$id", null)
                 HorizontalDivider()
-                Text(WatchImport.label(id, channel(id)), color = Pal.Text, style = MaterialTheme.typography.titleMedium)
-                if (current != null) Text("Installed · ${current.pkg} · ${current.version} (${current.code})", color = Pal.Text)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(id, current?.pkg, size = 36.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(WatchImport.label(id, channel(id)), color = Pal.Text, style = MaterialTheme.typography.titleMedium)
+                        if (current != null) Text("${current.version} (${current.code})", color = Pal.Silver, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (current != null && current.pkg != WatchImport.source(id)) Text("Installed · ${current.pkg}", color = Pal.Dim, style = MaterialTheme.typography.bodySmall)
             if (release != null) {
                 val wait = WatchChecks.age(prefs,id,release)
                 if (wait > 0) Text("Age hold · " + ((wait+3599999)/3600000) + "h remaining", color = Pal.Gold)

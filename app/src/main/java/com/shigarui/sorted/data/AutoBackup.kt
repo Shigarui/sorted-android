@@ -32,16 +32,38 @@ object BackupManager {
     /** Largest backup file Sorted will read (they are normally a few KB). */
     const val MAX_IMPORT_BYTES = 8L * 1024 * 1024
 
-    suspend fun snapshot(): BackupData = BackupData(
-        appVersion = BuildConfig.VERSION_NAME,
-        createdAt = System.currentTimeMillis(),
-        prefs = App.prefs.backupPrefs(),
-        theme = ThemeStore.snapshot().mapKeys { it.key.name },
-        rules = App.repo.getRules(),
-        folderConfigs = App.repo.getFolderConfigs(),
-        bookmarks = App.repo.getBookmarks(),
-        connections = App.connections.connections.value,
-    )
+    suspend fun snapshot(): BackupData {
+        val watches = snapshotWatches(App.instance)
+        return BackupData(
+            appVersion = BuildConfig.VERSION_NAME,
+            createdAt = System.currentTimeMillis(),
+            prefs = App.prefs.backupPrefs(),
+            theme = ThemeStore.snapshot().mapKeys { it.key.name },
+            rules = App.repo.getRules(),
+            folderConfigs = App.repo.getFolderConfigs(),
+            bookmarks = App.repo.getBookmarks(),
+            connections = App.connections.connections.value,
+            watches = watches,
+        )
+    }
+
+    private fun snapshotWatches(ctx: Context): List<WatchEntry> {
+        val p = WatchChecks.prefs(ctx)
+        val repos = p.getStringSet("repos", emptySet()).orEmpty()
+        return repos.map { id ->
+            WatchEntry(
+                id = id,
+                channel = p.getString("channel:$id", null) ?: "Stable",
+                filter = p.getString("filter:$id", null),
+                invert = p.getBoolean("invert:$id", false),
+                pin = p.getString("pin:$id", null),
+                skip = p.getString("skip:$id", null),
+                minAgeDays = p.getInt("minAgeDays:$id", 0),
+                importPkg = p.getString("importPkg:$id", null),
+                archived = p.getBoolean("archived:$id", false),
+            )
+        }
+    }
 
     suspend fun render(): String = SettingsBackup.render(snapshot())
 
@@ -49,6 +71,7 @@ object BackupManager {
     fun describe(d: BackupData): String = buildString {
         append("${d.rules.size} rule(s), ${d.folderConfigs.size} folder toggle(s), ${d.bookmarks.size} bookmark(s), ")
         append("${d.connections.size} connection(s), ${d.prefs.size} setting(s)")
+        if (d.watches.isNotEmpty()) append(", ${d.watches.size} watched app(s)")
         if (d.theme.isNotEmpty()) append(" and your colors")
         append('.')
         if (d.createdAt > 0) append("\nMade ${FilePaths.formatDate(d.createdAt)}" + (if (d.appVersion.isNotBlank()) " by Sorted ${d.appVersion}." else "."))
@@ -65,19 +88,45 @@ object BackupManager {
         if (slots.isNotEmpty()) ThemeStore.applyColors(slots)
         val newBookmarks = App.repo.importBackup(d.rules, d.folderConfigs, d.bookmarks)
         val newConnections = App.connections.importFromBackup(d.connections)
+        val newWatches = restoreWatches(App.instance, d.watches)
         SortScheduler.sync(App.instance, App.prefs)
         BackupScheduler.sync(App.instance, App.prefs)
         App.watcher.refreshAsync()
         val safRules = d.rules.count { it.srcStorage == StorageType.SAF || it.dstStorage == StorageType.SAF }
-        AppLog.i("Backup", "Restored backup from ${d.appVersion}: ${d.rules.size} rules, $newConnections new connections")
+        AppLog.i("Backup", "Restored backup from ${d.appVersion}: ${d.rules.size} rules, $newConnections new connections, $newWatches new watches")
         buildString {
             append("Imported ${d.rules.size} rule(s), ${d.folderConfigs.size} folder toggle(s), $newBookmarks new bookmark(s), ")
             append("$newConnections new connection(s) and ${d.prefs.size} setting(s).")
+            if (newWatches > 0) append(" Added $newWatches watched app(s).")
             if (newConnections > 0) append(" Enter the passwords for the imported connections again.")
             if (safRules > 0) append(" $safRules rule(s) use picked (SAF) folders: pick those folders again on this device.")
             if (d.connections.any { it.protocol.isCloud }) append(" Sign in to your cloud accounts again.")
             if (App.prefs.nasConfigured) append(" Re-enter the NAS password.")
         }
+    }
+
+    private fun restoreWatches(ctx: Context, watches: List<WatchEntry>): Int {
+        if (watches.isEmpty()) return 0
+        val p = WatchChecks.prefs(ctx)
+        val existing = p.getStringSet("repos", emptySet()).orEmpty().toMutableSet()
+        var added = 0
+        val edit = p.edit()
+        for (w in watches) {
+            if (w.id in existing) continue
+            existing.add(w.id)
+            added++
+            edit.putString("channel:${w.id}", w.channel)
+            w.filter?.let { edit.putString("filter:${w.id}", it) }
+            if (w.invert) edit.putBoolean("invert:${w.id}", true)
+            w.pin?.let { edit.putString("pin:${w.id}", it) }
+            w.skip?.let { edit.putString("skip:${w.id}", it) }
+            if (w.minAgeDays > 0) edit.putInt("minAgeDays:${w.id}", w.minAgeDays)
+            w.importPkg?.let { edit.putString("importPkg:${w.id}", it) }
+            if (w.archived) edit.putBoolean("archived:${w.id}", true)
+        }
+        if (added > 0) edit.putStringSet("repos", existing)
+        edit.apply()
+        return added
     }
 
     /**

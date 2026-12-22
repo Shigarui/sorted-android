@@ -12,6 +12,19 @@ import java.util.Locale
 /** A backup file that can't be read (wrong file, damaged, or made by a newer Sorted). The message is shown to the user. */
 class BackupException(message: String) : Exception(message)
 
+/** One tracked app in App Updates. */
+data class WatchEntry(
+    val id: String,
+    val channel: String = "Stable",
+    val filter: String? = null,
+    val invert: Boolean = false,
+    val pin: String? = null,
+    val skip: String? = null,
+    val minAgeDays: Int = 0,
+    val importPkg: String? = null,
+    val archived: Boolean = false,
+)
+
 /** Everything a settings backup holds. NAS and connection passwords, keys and tokens are never part of it. */
 data class BackupData(
     val appVersion: String,
@@ -22,6 +35,7 @@ data class BackupData(
     val folderConfigs: List<FolderSortConfigEntity>,
     val bookmarks: List<BookmarkEntity>,
     val connections: List<RemoteConnection>,
+    val watches: List<WatchEntry> = emptyList(),
     /** Rules left out when reading a file: a match mode this version no longer has, or no id. */
     val skippedRules: Int = 0,
 )
@@ -98,6 +112,7 @@ object SettingsBackup {
         root.put("folderConfigs", JSONArray().also { a -> d.folderConfigs.forEach { a.put(configJson(it)) } })
         root.put("bookmarks", JSONArray().also { a -> d.bookmarks.forEach { a.put(bookmarkJson(it)) } })
         root.put("connections", JSONArray().also { a -> d.connections.forEach { a.put(connectionJson(it)) } })
+        if (d.watches.isNotEmpty()) root.put("watches", JSONArray().also { a -> d.watches.forEach { a.put(watchJson(it)) } })
         return root.toString(2)
     }
 
@@ -128,6 +143,18 @@ object SettingsBackup {
         .put("id", c.id).put("name", c.name).put("protocol", c.protocol.name).put("host", c.host)
         .put("port", c.port).put("username", c.username).put("rootPath", c.rootPath)
         .put("passive", c.passive).put("allowSelfSigned", c.allowSelfSigned).put("hostKey", c.hostKeyFingerprint)
+
+    private fun watchJson(w: WatchEntry) = JSONObject()
+        .put("id", w.id).put("channel", w.channel)
+        .apply {
+            w.filter?.let { put("filter", it) }
+            if (w.invert) put("invert", true)
+            w.pin?.let { put("pin", it) }
+            w.skip?.let { put("skip", it) }
+            if (w.minAgeDays > 0) put("minAgeDays", w.minAgeDays)
+            w.importPkg?.let { put("importPkg", it) }
+            if (w.archived) put("archived", true)
+        }
 
     // ------------------------------------------------------------------ reading
 
@@ -160,11 +187,12 @@ object SettingsBackup {
         val configs = objects(root.optJSONArray("folderConfigs")).mapNotNull { configFrom(it) }
         val bookmarks = objects(root.optJSONArray("bookmarks")).mapNotNull { bookmarkFrom(it) }
         val connections = objects(root.optJSONArray("connections")).mapNotNull { connectionFrom(it) }
+        val watches = objects(root.optJSONArray("watches")).mapNotNull { watchFrom(it) }
         return BackupData(
             appVersion = root.optString("appVersion"),
             createdAt = root.optLong("createdAt", 0L),
             prefs = prefs, theme = theme, rules = rules, folderConfigs = configs,
-            bookmarks = bookmarks, connections = connections, skippedRules = skipped,
+            bookmarks = bookmarks, connections = connections, watches = watches, skippedRules = skipped,
         )
     }
 
@@ -242,6 +270,21 @@ object SettingsBackup {
             passive = o.optBoolean("passive", true),
             allowSelfSigned = o.optBoolean("allowSelfSigned", false),
             hostKeyFingerprint = o.optString("hostKey"),
+        )
+    }
+
+    private fun watchFrom(o: JSONObject): WatchEntry? {
+        val id = o.optString("id").takeIf { it.isNotBlank() } ?: return null
+        return WatchEntry(
+            id = id,
+            channel = o.optString("channel", "Stable"),
+            filter = o.optString("filter").takeIf { it.isNotBlank() },
+            invert = o.optBoolean("invert", false),
+            pin = o.optString("pin").takeIf { it.isNotBlank() },
+            skip = o.optString("skip").takeIf { it.isNotBlank() },
+            minAgeDays = o.optInt("minAgeDays", 0).coerceIn(0, 365),
+            importPkg = o.optString("importPkg").takeIf { it.isNotBlank() },
+            archived = o.optBoolean("archived", false),
         )
     }
 

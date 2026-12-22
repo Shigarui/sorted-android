@@ -126,6 +126,7 @@ internal fun AvailableUpdates(
         items(rows, key = { it.id }) { row ->
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppIcon(row.id, row.pkg.ifEmpty { null }, size = 36.dp)
                 Column(Modifier.weight(1f)) {
                     Text(row.label, style = MaterialTheme.typography.titleMedium, color = Pal.Text)
                     Text("${row.installed} → ${row.target}", color = Pal.Silver)
