@@ -83,6 +83,7 @@ class App : Application() {
         Thread { runCatching { storage.purgeExpiredTrash() } }.start()
         val started = System.currentTimeMillis()
         Thread { runCatching { com.shigarui.sorted.storage.AppUpdates.sweepStaged(File(cacheDir, "app-updates"), started) } }.start()
+        seedSelfWatch()
         gameDats = com.shigarui.sorted.games.GameDats(File(filesDir, "gamedats"))
         retroAchievements = com.shigarui.sorted.games.RetroAchievements(File(filesDir, "ra"), { prefs.raUser }, { prefs.raKey })
         initBrowserPanes()
@@ -127,6 +128,19 @@ class App : Application() {
         SortScheduler.sync(this, prefs)
         com.shigarui.sorted.data.BackupScheduler.sync(this, prefs)
         AppLog.i("App", "Started Sorted ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    }
+
+    private fun seedSelfWatch() {
+        val p = getSharedPreferences("app_watches", MODE_PRIVATE)
+        if (!p.getBoolean("seeded", false)) {
+            val id = "Shigarui/sorted-android"
+            val repos = p.getStringSet("repos", emptySet()).orEmpty().toMutableSet()
+            if (repos.add(id)) {
+                p.edit().putStringSet("repos", repos).putString("channel:$id", "Stable").putBoolean("seeded", true).apply()
+            } else {
+                p.edit().putBoolean("seeded", true).apply()
+            }
+        }
     }
 
     private fun createNotificationChannels() {

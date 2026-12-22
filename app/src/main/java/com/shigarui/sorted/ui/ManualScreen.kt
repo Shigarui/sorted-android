@@ -459,6 +459,10 @@ object ManualContent {
                         "Release-alert notifications open this tab directly (link: sorted://tab/updates).",
                 ),
                 ManualEntry(
+                    "Sorted tracks its own updates",
+                    "Sorted ships with a built-in watch for its own GitHub repository (Shigarui/sorted-android, Stable channel). When a new release is published, Check all picks it up like any other tracked app. You can remove this watch, change its channel or skip a release the same way you would any other watch.",
+                ),
+                ManualEntry(
                     "Start here · Track your first emulator",
                     "1. In Files, open a local, SD card or USB folder. Press Select or R2 and choose Game Tools → App Updates. On touch, tap + → Game tools → App Updates.\n2. Open Emulators and choose Track beside a publisher such as Dolphin, RetroArch or PPSSPP.\n3. Go back, choose Check all and open Details. Tracking adds a watch. You decide what to download and install.",
                 ),
