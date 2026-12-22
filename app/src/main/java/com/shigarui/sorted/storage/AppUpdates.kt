@@ -92,6 +92,11 @@ internal object AppUpdates {
         ready?.file?.delete()
     }
 
+    /** Staged APKs are tracked only in memory, so one from an earlier process (e.g. Sorted's own update) is never offered again. Partial downloads stay resumable. */
+    internal fun sweepStaged(dir: File, startedMs: Long) {
+        dir.listFiles()?.filter { it.extension == "apk" && it.lastModified() < startedMs }?.forEach { it.delete() }
+    }
+
     private class Refused(val why: String) : Exception(why)
 
     fun download(ctx: Context, job: UpdateJob, ticket: QueueTicket) {

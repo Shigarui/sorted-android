@@ -81,6 +81,8 @@ class App : Application() {
             it.startAsync { android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager() }
         }
         Thread { runCatching { storage.purgeExpiredTrash() } }.start()
+        val started = System.currentTimeMillis()
+        Thread { runCatching { com.shigarui.sorted.storage.AppUpdates.sweepStaged(File(cacheDir, "app-updates"), started) } }.start()
         gameDats = com.shigarui.sorted.games.GameDats(File(filesDir, "gamedats"))
         retroAchievements = com.shigarui.sorted.games.RetroAchievements(File(filesDir, "ra"), { prefs.raUser }, { prefs.raKey })
         initBrowserPanes()

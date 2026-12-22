@@ -82,6 +82,23 @@ class UpdateInstallQueueTest {
         assertNull(recheck())
     }
 
+    @Test fun restartRemovesStagedApksFromEarlierProcessOnly() {
+        val dir = kotlin.io.path.createTempDirectory("app-updates").toFile()
+        try {
+            val started = System.currentTimeMillis()
+            val self = File(dir, "self.apk").apply { writeText("x"); setLastModified(started - 60_000) }
+            val partial = File(dir, "resume.part").apply { writeText("x"); setLastModified(started - 60_000) }
+            val fresh = File(dir, "fresh.apk").apply { writeText("x"); setLastModified(started + 1_000) }
+            AppUpdates.sweepStaged(dir, started)
+            assertFalse(self.exists())
+            assertTrue(partial.exists())
+            assertTrue(fresh.exists())
+            AppUpdates.sweepStaged(File(dir, "missing"), started)
+        } finally { dir.deleteRecursively() }
+        val help = ManualContent.filterSections("Queue app installations").single { it.id == "app_updates" }.entries.single().body
+        assertTrue("leftover download is removed" in help)
+    }
+
     @Test fun onlyConfirmedPackageVersionAndSignerAdvanceTheQueue() {
         val item = choice("one")
         val target = item.ready.identity

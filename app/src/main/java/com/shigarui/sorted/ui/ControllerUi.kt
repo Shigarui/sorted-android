@@ -84,6 +84,7 @@ internal fun FocusOnOpen(fr: FocusRequester) {
 fun QuickAccessDialog(
     onQueue: (() -> Unit)?,
     onGameTools: () -> Unit,
+    onPowerRename: (() -> Unit)?,
     otherPaneNumber: Int,
     onGuide: () -> Unit, onSearch: () -> Unit, onSort: () -> Unit, onSwitchPane: () -> Unit, onPlaces: () -> Unit,
     onTab: (String) -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit,
@@ -99,6 +100,7 @@ fun QuickAccessDialog(
                 if (onQueue != null) MenuRow("Transfer queue", onClick = onQueue)
                 MenuRow("Search this folder", onClick = onSearch)
                 MenuRow("Game Tools", onClick = onGameTools)
+                if (onPowerRename != null) MenuRow("Power Rename", onClick = onPowerRename)
                 MenuRow("Sort & folder tools", onClick = onSort)
                 MenuRow("Switch to pane $otherPaneNumber", onClick = onSwitchPane)
                 MenuRow("Places (storage, bookmarks)", onClick = onPlaces)

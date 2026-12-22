@@ -10,7 +10,8 @@ import java.util.Locale
 object BulkRename {
     enum class Match(val label: String) {
         EXACT("Exact text"), DIGITS("Vary numbers"), ROUND("Any (tag)"), SQUARE("Any [tag]"),
-        LEADING("Starting numbers"), TRAILING("Ending numbers"), SEPARATORS("Dots & underscores")
+        LEADING("Starting numbers"), TRAILING("Ending numbers"), SEPARATORS("Dots & underscores"),
+        REGEX("Regex")
     }
 
     private val digits = Regex("[0-9]+")
@@ -35,6 +36,7 @@ object BulkRename {
             Match.LEADING -> "^[0-9]+[ ._-]*"
             Match.TRAILING -> "[ ._-]*[0-9]+$"
             Match.SEPARATORS -> "[._]+"
+            Match.REGEX -> find
         }
 
         fun compile(): Regex? = pattern.takeIf { it.isNotEmpty() }?.let {
@@ -45,6 +47,7 @@ object BulkRename {
             val stem = item.stem
             val changed = when {
                 regex == null -> stem
+                match == Match.REGEX -> if (firstOnly) regex.replaceFirst(stem, replace) else regex.replace(stem, replace)
                 firstOnly -> regex.replaceFirst(stem, Regex.escapeReplacement(replace))
                 else -> regex.replace(stem) { replace }
             }

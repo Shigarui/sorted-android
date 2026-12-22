@@ -470,6 +470,7 @@ fun FilesScreen(
     // --- Handheld controls (Files level): panes, Places, tools, actions, quick access and B
     var selectionMenu by remember { mutableStateOf<PaneState?>(null) }
     var bulk by remember { mutableStateOf<Pair<PaneState, List<File>>?>(null) }
+    var powerRename by remember { mutableStateOf<Pair<PaneState, List<File>>?>(null) }
     var reviewTransfer by remember { mutableStateOf<ReviewRequest?>(null) }
     var showQuickAccess by remember { mutableStateOf(false) }
     var showControllerGuide by remember { mutableStateOf(false) }
@@ -504,6 +505,13 @@ fun FilesScreen(
     }
     bulk?.let { (pane, files) ->
         BulkRenameDialog(files, close = { bulk = null }) {
+            pane.selectedPaths = emptySet()
+            leftPane.refresh()
+            rightPane.refresh()
+        }
+    }
+    powerRename?.let { (pane, files) ->
+        PowerRenameDialog(files, close = { powerRename = null }) {
             pane.selectedPaths = emptySet()
             leftPane.refresh()
             rightPane.refresh()
@@ -596,6 +604,14 @@ fun FilesScreen(
         QuickAccessDialog(
             onQueue = if (queueRows.isEmpty()) null else ({ showQuickAccess = false; showQueue = true }),
             onGameTools = openGameTools,
+            onPowerRename = if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
+                !ShizukuBridge.isProtectedAndroidDir(activePane.path)) ({
+                showQuickAccess = false
+                val marked = activePane.entries.filter { it.path in activePane.selectedPaths }
+                val targets = (if (marked.isNotEmpty()) marked else activePane.entries.filter { !it.isDir })
+                    .map { File(it.path) }
+                if (targets.isNotEmpty()) powerRename = activePane to targets
+            }) else null,
             otherPaneNumber = if (activePaneId == 0) 2 else 1,
             onGuide = { showQuickAccess = false; showControllerGuide = true },
             onSearch = { showQuickAccess = false; activePane.searchActive = true },
@@ -659,6 +675,20 @@ fun FilesScreen(
                             text = { Text("Game Tools") },
                             onClick = openGameTools,
                         )
+                        if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
+                            !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null, tint = Pal.BlueLight) },
+                                text = { Text("Power Rename") },
+                                onClick = {
+                                    showSortMenu = false
+                                    val marked = activePane.entries.filter { it.path in activePane.selectedPaths }
+                                    val targets = (if (marked.isNotEmpty()) marked else activePane.entries.filter { !it.isDir })
+                                        .map { File(it.path) }
+                                    if (targets.isNotEmpty()) powerRename = activePane to targets
+                                },
+                            )
+                        }
                         // The handheld D-pad controls the file cursor. R2 reaches this menu.
                         DropdownMenuItem(
                             text = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },

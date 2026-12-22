@@ -5,6 +5,7 @@ import java.net.URLEncoder
 /** Settings → Send feedback: the report text, subject and GitHub issue link (pure Kotlin, JVM-tested). */
 object FeedbackReport {
     const val ISSUES_URL = "https://github.com/Shigarui/sorted-android/issues/new"
+    const val SUPPORT_EMAIL = "shigaruigt@gmail.com"
     const val MAX_SCREENSHOTS = 5
 
     /** GitHub's new-issue link stops working past roughly 8 KB, so the body in the link is capped. */

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.SwapVert
@@ -177,6 +178,7 @@ internal fun FeedbackDialog(close: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 SendButtons(
                     enabled = busy == null,
+                    onEmail = { task("Saving the report…") { FeedbackSender.email(ctx, shown) } },
                     onShare = { task("Saving the report…") { FeedbackSender.share(ctx, shown) } },
                     onGithub = { task("Saving the report…") { FeedbackSender.openGithub(ctx, shown) } },
                 )
@@ -231,12 +233,14 @@ internal fun FeedbackDialog(close: () -> Unit) {
                     }
                     SendButtons(
                         enabled = busy == null && canSend,
+                        onEmail = { task("Collecting and cleaning the report…") { FeedbackSender.email(ctx, prepared()) } },
                         onShare = { task("Collecting and cleaning the report…") { FeedbackSender.share(ctx, prepared()) } },
                         onGithub = { task("Collecting and cleaning the report…") { FeedbackSender.openGithub(ctx, prepared()) } },
                     )
                 }
                 if (!canSend) Text("Write a title or a description first.", color = Pal.Silver, style = MaterialTheme.typography.bodySmall)
             }
+            Spacer(Modifier.height(48.dp))
         }
     }
 }
@@ -281,9 +285,10 @@ private fun Context.findActivity(): Activity? {
 }
 
 @Composable
-private fun SendButtons(enabled: Boolean, onShare: () -> Unit, onGithub: () -> Unit) {
+private fun SendButtons(enabled: Boolean, onEmail: () -> Unit, onShare: () -> Unit, onGithub: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AccentButton("Send…", icon = Icons.AutoMirrored.Filled.Send, enabled = enabled, onClick = onShare)
+        AccentButton("Email", icon = Icons.Filled.Email, enabled = enabled, onClick = onEmail)
+        FrostButton("Send…", icon = Icons.AutoMirrored.Filled.Send, enabled = enabled, onClick = onShare)
         FrostButton("GitHub issue", icon = Icons.Filled.OpenInBrowser, enabled = enabled, onClick = onGithub)
     }
 }
@@ -415,6 +420,24 @@ internal object FeedbackSender {
         }
         AppLog.i("Feedback", "Sharing a ${p.input.kind.label} report with ${p.screenshots.size} screenshot(s), log=${p.input.log.isNotEmpty()}")
         ctx.startActivity(Intent.createChooser(send, "Send feedback with…"))
+    }
+
+    /** Saves the report and opens an email to the support address with the log and screenshots attached. */
+    suspend fun email(ctx: Context, p: Prepared) {
+        val report = withContext(Dispatchers.IO) { Diagnostics.saveToDownloads(ctx, p.fileName, p.body) }
+        val uris = arrayListOf(report)
+        p.screenshots.forEach { uris += FileProvider.getUriForFile(ctx, ctx.packageName + ".files", it) }
+        val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(FeedbackReport.SUPPORT_EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, FeedbackReport.subject(p.input))
+            putExtra(Intent.EXTRA_TEXT, FeedbackReport.summary(p.input))
+            if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, report) else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = ClipData.newRawUri("report", uris[0]).also { c -> uris.drop(1).forEach { c.addItem(ClipData.Item(it)) } }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+        }
+        AppLog.i("Feedback", "Emailing a ${p.input.kind.label} report to ${FeedbackReport.SUPPORT_EMAIL} with ${p.screenshots.size} screenshot(s), log=${p.input.log.isNotEmpty()}")
+        ctx.startActivity(send)
     }
 
     /** Saves the report to Download/Sorted (to attach by hand) and opens a pre-filled GitHub issue. */
