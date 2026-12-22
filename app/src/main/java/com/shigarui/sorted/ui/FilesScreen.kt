@@ -490,7 +490,7 @@ fun FilesScreen(
                 Cmd.R -> curPaneChange(1)
                 // Side panels are on the triggers; the D-pad and left stick only move inside the panel.
                 Cmd.L2 -> curOpenDrawer()
-                Cmd.R2 -> showSortMenu = true
+                Cmd.R2 -> showSortMenu = !showSortMenu
                 Cmd.SELECT -> showQuickAccess = true
                 Cmd.Y -> if (pane.selectedPaths.isNotEmpty()) selectionMenu = pane
                     else pane.cursorEntry()?.let { contextEntry = pane to it }
