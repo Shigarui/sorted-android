@@ -68,6 +68,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -315,6 +317,12 @@ class MainActivity : ComponentActivity() {
 
         // Handheld controls: opening Places with a controller puts the D-pad on its first row
         val drawerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        var drawerFocused by remember { mutableStateOf(false) }
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        LaunchedEffect(drawerState.isOpen, drawerFocused) {
+            // The cursor must not stay on a row nobody can see: A would open it.
+            if (!drawerState.isOpen && drawerFocused) focusManager.clearFocus()
+        }
         LaunchedEffect(drawerState.isOpen) {
             if (drawerState.isOpen && com.shigarui.sorted.ui.Controller.inUse) {
                 repeat(6) { kotlinx.coroutines.delay(80); if (runCatching { drawerFocus.requestFocus() }.isSuccess) return@LaunchedEffect }
@@ -370,6 +378,14 @@ class MainActivity : ComponentActivity() {
                     // Keep tools in the same scroll as folders so they cannot squeeze the list off a short screen.
                     LazyColumn(
                         Modifier
+                            // A closed drawer is only moved off screen, where the D-pad could still enter it.
+                            .layout { measurable, constraints ->
+                                val rows = measurable.measure(constraints)
+                                layout(rows.width, rows.height) {
+                                    if (drawerState.currentOffset > -rows.width) rows.place(0, 0)
+                                }
+                            }
+                            .onFocusChanged { drawerFocused = it.hasFocus }
                             .focusRequester(drawerFocus)
                             .focusGroup()
                             .fillMaxHeight()

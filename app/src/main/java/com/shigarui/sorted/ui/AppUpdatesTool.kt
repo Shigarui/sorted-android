@@ -29,6 +29,7 @@ import com.shigarui.sorted.storage.TransferManager
 import com.shigarui.sorted.storage.UpdateJob
 import com.shigarui.sorted.storage.FilePaths
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,6 +66,8 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
     val seen = remember { mutableStateMapOf<String, String>() }
     val revision by WatchChecks.revision.collectAsState()
     var batch by remember { mutableStateOf<List<BatchOption>?>(null) }
+    var batchOne by remember { mutableStateOf(false) }
+    var installing by remember { mutableStateOf<Installing?>(null) }
     var readyOnly by remember { mutableStateOf(false) }
     val results = remember { mutableStateMapOf<String, AppFeeds.Release>() }
     val errors = remember { mutableStateMapOf<String, String>() }
@@ -85,10 +88,22 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
         val current = AppUpdates.matchInstalled(ctx, id, release)
         return newerInstalledApp(WatchChecks.compare(prefs, id, release, current))
     }
-    fun reviewBatch() {
+    /** The build Sorted may download without asking: the same one the review screen would have ticked. */
+    fun suggested(id: String): UpdateJob? {
+        if (!available(id) || staged[id]?.ready != null) return null
+        val release = results[id] ?: return null
+        val key = UpdateBatch.key(release)
+        if (key == prefs.getString("seen:$id", null)) return null
+        val preference = prefs.getString(variantKey(id), null)
+        val matched = WatchTools.matched(release, preference)
+        if (preference != null && matched == null) return null
+        return UpdateBatch.choose(release, android.os.Build.SUPPORTED_ABIS.toList(), matched)?.let { UpdateJob(id, it, key, release.publishedMs) }
+    }
+    fun reviewBatch(only: String? = null) {
+        batchOne = only != null
         val abis = android.os.Build.SUPPORTED_ABIS.toList()
         val options = repos.mapNotNull { id ->
-            if (availableOnly && !available(id)) return@mapNotNull null
+            if (only != null && id != only || availableOnly && !available(id)) return@mapNotNull null
             val release = results[id] ?: return@mapNotNull null
             if (WatchChecks.age(prefs,id,release) > 0L) return@mapNotNull null
             if (WatchChecks.blocked(prefs, id, UpdateBatch.key(release)) != null) return@mapNotNull null
@@ -165,8 +180,22 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
         }
     }
 
+    val run by updateRun.collectAsState()
+    if (availableOnly) LaunchedEffect(run) {
+        if (run.isEmpty()) return@LaunchedEffect
+        // A row leaves the queue when its download ends for any reason, after its result is saved.
+        TransferManager.queue.rows.first { rows -> rows.none { row -> run.any { updateTitle(it) == row.title } } }
+        snapshotFlow { installing }.first { it == null }
+        val ready = withContext(Dispatchers.IO) {
+            run.mapNotNull { id -> AppUpdates.results.value[id]?.ready?.let { installChoice(ctx, id, it) } }
+        }
+        message = "${ready.size} of ${run.size} ready to install."
+        updateRun.value = emptySet()
+        if (ready.isNotEmpty()) installing = Installing(ready, false)
+    }
+
     batch?.let { rows ->
-        BatchReview(rows, (repos.size - rows.size).coerceAtLeast(0), close = { batch = null }) { jobs ->
+        BatchReview(rows, if (batchOne) 0 else (repos.size - rows.size).coerceAtLeast(0), close = { batch = null }) { jobs ->
             val valid = jobs.filter { job ->
                 (!availableOnly || available(job.repo)) &&
                     results[job.repo]?.let { UpdateBatch.key(it) } == job.releaseKey &&
@@ -176,7 +205,8 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
             }
             if (valid.size == jobs.size) {
                 TransferManager.enqueueUpdates(ctx, valid)
-                message = if (availableOnly) "Queued ${valid.size} downloads. Choose Queue installs once verified."
+                if (availableOnly) updateRun.value += valid.map { it.repo }
+                message = if (availableOnly) "Queued ${valid.size} downloads. The install list opens here when they finish."
                     else "Queued ${valid.size} downloads. Return here to approve each verified APK."
             } else message = "Releases or queue changed. Please review again."
             batch = null
@@ -199,7 +229,7 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                     if (ready == null && !available(id)) return@mapNotNull null
                     val current = install?.current ?: AppUpdates.matchInstalled(ctx, id, results[id]) ?: return@mapNotNull null
                     AvailableUpdate(id, label, current.version,
-                        ready?.identity?.version ?: results.getValue(id).tag, install, staged[id]?.error)
+                        ready?.identity?.version ?: results.getValue(id).tag, install, staged[id]?.error, current.pkg, suggested(id))
                 }
                 list to others
             }
@@ -207,8 +237,22 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
         val (rows, otherStaged) = data
         val progress = transfers.associate { it.title to "${it.phase.label} · ${it.progress.percent}%" }
         AvailableUpdates(rows, progress, repos.size, errors.size, otherStaged, busy, message,
-            check = { check(repos.toList()) }, review = { reviewBatch() },
-            completed = { message = it; refresh++ })
+            check = { check(repos.toList()) }, review = { reviewBatch(it) },
+            download = { jobs ->
+                val valid = jobs.filter { job -> suggested(job.repo) == job && transfers.none { it.title == updateTitle(job.repo) } }
+                TransferManager.enqueueUpdates(ctx, valid)
+                updateRun.value += valid.map { it.repo }
+                message = if (valid.size == jobs.size) "The install list opens here when downloads finish."
+                    else "Releases or queue changed. Please review again."
+            },
+            install = { installing = it })
+        installing?.let { chosen ->
+            UpdateInstallQueue(chosen.choices, chosen.now) {
+                installing = null
+                message = it
+                refresh++
+            }
+        }
         return
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()

@@ -75,9 +75,13 @@ class GithubGateTest {
 
     @Test fun lastAllowedRequestIsNotFollowedByARefusedOne() = runTest {
         val c = client { Reply(200, page, allowance(0)) }
+        assertNull(start().left())
         AppFeeds.page("gate/last", c)
+        assertEquals(0, start().left())
         stopped { AppFeeds.page("gate/next", c) }
         assertEquals(1, sent.size)
+        clock += 601_000
+        assertNull(start().left())
     }
 
     @Test fun backgroundLeavesRequestsForThePerson() = runTest {

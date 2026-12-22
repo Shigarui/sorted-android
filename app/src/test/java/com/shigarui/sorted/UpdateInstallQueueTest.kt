@@ -4,10 +4,15 @@ import android.content.SharedPreferences
 import com.shigarui.sorted.games.AppFeeds
 import com.shigarui.sorted.games.UpdatePolicy.Identity
 import com.shigarui.sorted.storage.AppUpdates
+import com.shigarui.sorted.storage.UpdateJob
+import com.shigarui.sorted.ui.AvailableUpdate
 import com.shigarui.sorted.ui.InstallChoice
 import com.shigarui.sorted.ui.ManualContent
+import com.shigarui.sorted.ui.RowAction
 import com.shigarui.sorted.ui.installOrder
 import com.shigarui.sorted.ui.newerInstalledApp
+import com.shigarui.sorted.ui.rowAction
+import com.shigarui.sorted.ui.updateAll
 import com.shigarui.sorted.ui.watchedChoice
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,8 +31,27 @@ class UpdateInstallQueueTest {
         assertEquals(listOf("Files", "Rules", "Activity", "Settings", "Updates"), MainTab.entries.map { it.label })
         val section = ManualContent.filterSections("Queue app installations").single { it.id == "app_updates" }
         val help = section.entries.single().body
-        for (term in listOf("Check all", "Review updates", "Queue installs", "Cancelling stops", "Android prompt", "sorted://tab/updates"))
+        for (term in listOf("Check all", "Update all", "Choose build", "Review updates", "Queue installs", "Cancelling stops", "Android prompt", "sorted://tab/updates"))
             assertTrue(term, term in help)
+    }
+
+    private fun row(id: String, pkg: String = id, suggested: Boolean = true, ready: Boolean = false) =
+        AvailableUpdate(id, id, "1.0", "2.0", if (ready) choice(pkg, id) else null, null, pkg,
+            if (suggested && !ready) UpdateJob(id, AppFeeds.Asset("$id.apk", "", 10, ""), "release") else null)
+
+    @Test fun eachRowOffersItsOneNextStep() {
+        assertEquals(RowAction.UPDATE, rowAction(row("a"), false))
+        assertEquals(RowAction.DOWNLOADING, rowAction(row("a"), true))
+        assertEquals(RowAction.INSTALL, rowAction(row("a", ready = true), false))
+        assertEquals(RowAction.DOWNLOADING, rowAction(row("a", ready = true), true))
+        assertEquals(RowAction.CHOOSE, rowAction(row("a", suggested = false), false))
+    }
+
+    @Test fun updateAllSkipsUnclearReadyDownloadingAndTwoChannelApps() {
+        val rows = listOf(row("a"), row("unclear", suggested = false), row("ready", ready = true), row("busy"),
+            row("two", "pkg"), row("two · Nightly", "pkg"), row("b"))
+        assertEquals(listOf("a", "b"), updateAll(rows, setOf("busy")).map { it.repo })
+        assertTrue(updateAll(emptyList(), emptySet()).isEmpty())
     }
 
     @Test fun stagedApkRemovedByAndroidIsDetected() {

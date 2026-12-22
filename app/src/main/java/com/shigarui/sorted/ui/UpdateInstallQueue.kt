@@ -55,12 +55,12 @@ internal fun watchedChoice(p: SharedPreferences, id: String, ready: AppUpdates.R
 
 /** Keep one Android prompt outstanding. Never resume an unattended batch after process death. */
 @Composable
-internal fun UpdateInstallQueue(choices: List<InstallChoice>, close: (String) -> Unit) {
+internal fun UpdateInstallQueue(choices: List<InstallChoice>, now: Boolean = false, close: (String) -> Unit) {
     val ctx = LocalContext.current
     val selected = remember { mutableStateMapOf<String, String>().apply {
         installOrder(choices, ctx.packageName).forEach { put(it.pkg, it.id) }
     } }
-    var queue by remember { mutableStateOf(emptyList<InstallChoice>()) }
+    var queue by remember { mutableStateOf(if (now) installOrder(choices, ctx.packageName) else emptyList()) }
     var notice by remember { mutableStateOf("") }
     val next = queue.firstOrNull()
     val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {

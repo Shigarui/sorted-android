@@ -38,6 +38,9 @@ internal class GithubGate(
         return reset.takeIf { left <= reserve && it - now in 1..HOUR }
     }
 
+    /** Requests left this hour, or null when GitHub has not said so recently. */
+    fun left(): Int? = read("budget")?.takeIf { it.size == 2 && it[1] - clock() in 1..HOUR }?.first()?.toInt()
+
     fun limited(reserve: Int = 0) =
         AppFeeds.CheckError(AppFeeds.rateMessage(resumeAt(reserve)?.let { it / 1000 }, clock() / 1000), true)
 
