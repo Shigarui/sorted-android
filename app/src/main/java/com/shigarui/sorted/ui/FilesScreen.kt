@@ -709,7 +709,7 @@ fun FilesScreen(
                             DropdownMenuItem(
                                 leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
                                 text = { Text("Game Tools") },
-                                onClick = openGameTools,
+                                onClick = { showSortMenu = false; openGameTools() },
                             )
                             if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
                                 !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {
