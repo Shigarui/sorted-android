@@ -1032,6 +1032,7 @@ fun FilesScreen(
                             collapsed = collapsed,
                             pane = leftPane,
                             isActive = activePaneId == 0,
+                            sortMenuOpen = showSortMenu,
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(0) },
@@ -1060,6 +1061,7 @@ fun FilesScreen(
                             collapsed = collapsed,
                             pane = rightPane,
                             isActive = activePaneId == 1,
+                            sortMenuOpen = showSortMenu,
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(1) },
@@ -1090,6 +1092,7 @@ fun FilesScreen(
                             collapsed = collapsed,
                             pane = leftPane,
                             isActive = activePaneId == 0,
+                            sortMenuOpen = showSortMenu,
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(0) },
@@ -1115,6 +1118,7 @@ fun FilesScreen(
                             collapsed = collapsed,
                             pane = rightPane,
                             isActive = activePaneId == 1,
+                            sortMenuOpen = showSortMenu,
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(1) },
@@ -1148,6 +1152,7 @@ fun FilesScreen(
                             collapsed = collapsed,
                             pane = pane,
                             isActive = page == activePaneId,
+                            sortMenuOpen = showSortMenu,
                             rules = rules,
                             configMap = configMap,
                             onFocus = { if (activePaneId != page) onActivePaneChange(page) },
@@ -1671,6 +1676,7 @@ private fun FilePaneView(
     collapsed: Boolean,
     pane: PaneState,
     isActive: Boolean,
+    sortMenuOpen: Boolean,
     rules: List<SortRuleEntity>,
     configMap: Map<String, FolderSortConfigEntity>,
     onFocus: () -> Unit,
@@ -2078,7 +2084,7 @@ private fun FilePaneView(
                     val (first, last, rows) = fullyVisible()
                     CursorMath.scrollTarget(pane.cursor, first, last, rows)?.let { listState.animateScrollToItem(it) }
                 }
-                val curSortMenuOpen by rememberUpdatedState(showSortMenu)
+                val curSortMenuOpen by rememberUpdatedState(sortMenuOpen)
                 LaunchedEffect(isActive) {
                     if (!isActive) return@LaunchedEffect
                     Controller.commands.collect { cmd ->
