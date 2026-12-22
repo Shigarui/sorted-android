@@ -96,6 +96,8 @@ object Controller {
             return true
         }
         swallowed.remove(e.keyCode)
+        if (cmd == Cmd.L2) leftTrigger.disarm()
+        if (cmd == Cmd.R2) rightTrigger.disarm()
         val used = send(cmd)
         if (used) swallowed += e.keyCode
         return used
