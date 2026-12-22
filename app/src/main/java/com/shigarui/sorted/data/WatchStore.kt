@@ -9,7 +9,7 @@ import com.shigarui.sorted.storage.AppUpdates
 internal object WatchStore {
     fun rowKey(id: String, channel: Channel) = "${channel.name}:$id"
     private val keys = listOf(
-        "channel filter invert pin skip importPkg pinnedPackage code codeKey codeAsset archived success release seen alert failure latestKey skippedNewer failCount minAgeDays manifestPkg manifestKey manifestCode manifestName manifestAsset manifestRetry".split(" ") +
+        "channel filter invert pin skip importPkg pinnedPackage code codeKey codeAsset archived success release seen alert failure latestKey skippedNewer failCount minAgeDays manifestPkg manifestKey manifestCode manifestName manifestAsset manifestRetry tried".split(" ") +
             Channel.entries.map { "variant:" + it.name } + "",
         listOf("", "sign"), listOf("data", "paths", "last")
     )

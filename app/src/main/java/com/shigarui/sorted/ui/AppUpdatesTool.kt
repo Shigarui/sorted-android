@@ -139,11 +139,12 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
             try {
                 var waiting = 0
                 var wait = ""
-                for ((i, id) in ids.withIndex()) {
+                val order = com.shigarui.sorted.data.AppUpdateWorker.due(ids, Long.MAX_VALUE, System.currentTimeMillis()) { WatchChecks.tried(prefs, it) }
+                for ((i, id) in order.withIndex()) {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
                         val selected = channel(id)
-                        results[id] = WatchChecks.check(prefs, id, selected)
+                        results[id] = WatchChecks.check(prefs, id, selected, fresh = ids.size == 1)
                         errors.remove(id)
                     } catch (e: CancellationException) {
                         throw e

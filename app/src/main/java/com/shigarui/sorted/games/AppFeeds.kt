@@ -89,6 +89,7 @@ internal object AppFeeds {
     })
     @Volatile internal var cacheDir: java.io.File? = null
     @Volatile internal var gate: GithubGate? = null
+    @Volatile internal var feed: ReleaseFeed? = null
     private val large = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // Disk entries always require server revalidation, including after process death.
@@ -134,7 +135,7 @@ internal object AppFeeds {
         return if (minutes == null) "GitHub access limited. Try again later." else "GitHub access limited. Retry in $minutes min."
     }
     internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, stable: Boolean = false,
-        rows: Int = 20, reserve: Int = 0, now: () -> Long = System::nanoTime): String {
+        rows: Int = 20, reserve: Int = 0, fresh: Boolean = false, now: () -> Long = System::nanoTime): String {
         val mutex = locks[id.hashCode() and 15]
         mutex.lock()
         try {
@@ -142,6 +143,9 @@ internal object AppFeeds {
             val memory = pages[path]
             if (memory != null && now() - memory.time in 0L until 15_000_000_000L) return memory.raw
             val cached = memory ?: load(path)
+            val feed = feed.takeIf { !stable }
+            val look = if (fresh) null else feed?.look(client, id, path, cached?.etag)
+            if (look?.unchanged == true && cached != null) return cached.raw.also { pages[path] = cached.copy(time = now()) }
             val request = Request.Builder().url("https://api.github.com/repos/$path")
                 .header("User-Agent", ReleaseSources.UA)
                 .apply { cached?.etag?.let { header("If-None-Match", it) } }.build()
@@ -161,26 +165,29 @@ internal object AppFeeds {
                 }
                 pages[path] = page
                 if (response.code == 200) persist(path, page)
+                feed?.confirm(path, look, page.raw, page.etag, rows)
                 page.raw
             }
         } finally { mutex.unlock() }
     }
 
-    suspend fun latest(id: String, channel: Channel = Channel.Stable, reserve: Int = 0, accept: (String) -> Boolean = { true }): Release {
+    suspend fun latest(id: String, channel: Channel = Channel.Stable, reserve: Int = 0, fresh: Boolean = false,
+        accept: (String) -> Boolean = { true }): Release {
         require(repo(id) == id)
         if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel, accept)
-        return github(id, channel, http, reserve, accept)
+        return github(id, channel, http, reserve, fresh, accept)
     }
 
     /** Projects with very long file lists pass the 1 MiB page limit. Those are read five releases at a time. */
-    private suspend fun recent(id: String, client: okhttp3.Call.Factory, reserve: Int): String {
-        if (id !in large) try { return page(id, client, reserve = reserve) } catch (_: TooLarge) { large.add(id) }
-        return page(id, client, rows = 5, reserve = reserve)
+    private suspend fun recent(id: String, client: okhttp3.Call.Factory, reserve: Int, fresh: Boolean): String {
+        if (id !in large) try { return page(id, client, reserve = reserve, fresh = fresh) } catch (_: TooLarge) { large.add(id) }
+        return page(id, client, rows = 5, reserve = reserve, fresh = fresh)
     }
 
     internal suspend fun github(id: String, channel: Channel, client: okhttp3.Call.Factory, reserve: Int = 0,
-        accept: (String) -> Boolean): Release {
-        val recent = recent(id, client, reserve)
+        fresh: Boolean = false, accept: (String) -> Boolean): Release {
+        // Nightlies often replace the APK inside one release, which the free feed does not show.
+        val recent = recent(id, client, reserve, fresh || channel == Channel.Nightly)
         return try {
             parse(recent, channel, accept = accept)
         } catch (e: CheckError) {

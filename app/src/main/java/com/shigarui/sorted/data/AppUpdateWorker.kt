@@ -15,7 +15,6 @@ import com.shigarui.sorted.games.WatchTools
 import com.shigarui.sorted.storage.RemoteApkManifest
 import com.shigarui.sorted.games.WatchImport
 import com.shigarui.sorted.games.VersionRules
-import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdateBatch
 import com.shigarui.sorted.storage.AppUpdates
 import kotlinx.coroutines.*
@@ -29,6 +28,8 @@ internal object WatchChecks {
     const val OPEN = "com.shigarui.sorted.OPEN_APP_UPDATES"
     const val CHANNEL = "release_checks"
     private const val WORK = "sorted-release-checks"
+    private const val RESUME = "sorted-release-checks-resume"
+    const val MAX_ROUNDS = 3
     private const val NOTICE = 12085
     private val lock = Mutex()
     val revision = MutableStateFlow(0)
@@ -39,18 +40,37 @@ internal object WatchChecks {
         prefs.edit().putInt("hours", hours).putBoolean("unmetered", unmetered).apply()
         val wm = WorkManager.getInstance(ctx)
         val manager = ctx.getSystemService(NotificationManager::class.java)
+        wm.cancelUniqueWork(RESUME)
         if (hours == 0) {
             wm.cancelUniqueWork(WORK)
             manager.cancel(NOTICE)
         } else {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "App release alerts", NotificationManager.IMPORTANCE_DEFAULT))
-            val network = if (unmetered) NetworkType.UNMETERED else NetworkType.CONNECTED
             val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(hours.toLong(), TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).setRequiresCharging(prefs.getBoolean("charging",false)).build()).build()
+                .setConstraints(constraints(prefs)).build()
             wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request)
         }
         revision.update { it + 1 }
     }
+
+    private fun constraints(p: SharedPreferences) = Constraints.Builder()
+        .setRequiredNetworkType(if (p.getBoolean("unmetered", false)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiresCharging(p.getBoolean("charging", false)).build()
+
+    /** Finishes the scheduled check begun at [since] once GitHub allows it, up to [MAX_ROUNDS] times. */
+    fun resume(ctx: Context, since: Long, round: Int, alerted: Collection<String>, delayMs: Long) {
+        val p = prefs(ctx)
+        if (round > MAX_ROUNDS || p.getInt("hours", 0) == 0) return
+        val request = OneTimeWorkRequestBuilder<AppUpdateWorker>().setConstraints(constraints(p))
+            .setInitialDelay(delayMs.coerceAtLeast(60_000L), TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf("since" to since, "round" to round, "alerted" to alerted.toTypedArray())).build()
+        // A resumed run is this same unique work, so REPLACE would cancel the run that is asking.
+        val policy = if (round > 1) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        WorkManager.getInstance(ctx).enqueueUniqueWork(RESUME, policy, request)
+    }
+
+    /** When this watch last got an answer, good or bad. Waiting for GitHub does not count. */
+    fun tried(p: SharedPreferences, id: String) = p.getLong("tried:$id", p.getLong("success:$id", 0L))
 
     fun channel(p: SharedPreferences, id: String) =
         AppFeeds.Channel.entries.firstOrNull { it.name == p.getString("channel:$id", null) } ?: AppFeeds.Channel.Stable
@@ -65,7 +85,8 @@ internal object WatchChecks {
 
     @Synchronized fun failure(p: SharedPreferences, id: String, reason: String, limited: Boolean = false) {
         p.edit().putString("failure:$id",WatchTools.failureText(p.getString("failure:$id",null),reason,limited))
-            .putInt("failCount:$id",WatchTools.failureCount(p.getInt("failCount:$id",0),limited)).apply()
+            .putInt("failCount:$id",WatchTools.failureCount(p.getInt("failCount:$id",0),limited))
+            .apply { if (!limited) putLong("tried:$id", System.currentTimeMillis()) }.apply()
     }
 
     private val manifestFields = listOf("manifestPkg","manifestCode","manifestKey","manifestName","manifestAsset","manifestRetry")
@@ -104,14 +125,14 @@ internal object WatchChecks {
         p.getString("release:$id", null)?.let { runCatching { AppFeeds.parse(it, cached = true) }.getOrNull() }
 
     fun forget(p: SharedPreferences, id: String) {
-        clearHint(p.edit(),id).remove("failCount:$id").remove("latestKey:$id").remove("skippedNewer:$id").remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
+        clearHint(p.edit(),id).remove("tried:$id").remove("failCount:$id").remove("latestKey:$id").remove("skippedNewer:$id").remove("success:$id").remove("release:$id").remove("seen:$id").remove("alert:$id").remove("failure:$id").remove(id).apply()
     }
 
-    suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel, reserve: Int = 0): AppFeeds.Release =
+    suspend fun check(p: SharedPreferences, id: String, channel: AppFeeds.Channel, reserve: Int = 0, fresh: Boolean = false): AppFeeds.Release =
         withContext(Dispatchers.IO) {
             val pattern = p.getString("filter:$id", null)
             val invert = p.getBoolean("invert:$id", false)
-            val result = AppFeeds.latest(WatchImport.source(id), channel, reserve) { name ->
+            val result = AppFeeds.latest(WatchImport.source(id), channel, reserve, fresh) { name ->
                 pattern.isNullOrBlank() || WatchImport.matches(name, pattern) != invert
             }
             val key = UpdateBatch.key(result)
@@ -128,6 +149,7 @@ internal object WatchChecks {
                 if (id in p.getStringSet("repos", emptySet()).orEmpty() && channel(p, id) == channel) {
                     val json = UpdateBatch.encode(result)
                     val edit = p.edit().remove("failCount:$id").remove("failure:$id").putLong("success:$id", System.currentTimeMillis())
+                    .putLong("tried:$id", System.currentTimeMillis())
                     .putString("latestKey:$id", UpdateBatch.key(result)).putInt("skippedNewer:$id", result.skippedNewer)
                     if (!cached && variant == p.getString("variant:$channel:$id",null)) {
                         clearHint(edit,id)
@@ -175,38 +197,39 @@ internal object WatchChecks {
 
 class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     companion object {
-        const val BATCH_SIZE = 10
         private const val RESERVE = 15 // of GitHub's 60 an hour, kept for checks someone asks for
+        private const val WINDOW_NANOS = 480_000_000_000L // stop before Android's 10-minute limit for background work
+
+        /** Watches not tried since [since], longest wait first. A time in the future (changed clock) counts as never. */
+        internal fun due(ids: Collection<String>, since: Long, now: Long, tried: (String) -> Long): List<String> =
+            ids.associateWith { id -> tried(id).takeIf { it <= now } ?: 0L }.filterValues { it < since }
+                .entries.sortedWith(compareBy({ it.value }, { it.key })).map { it.key }
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val p = WatchChecks.prefs(ctx)
-        val ids = p.getStringSet("repos", emptySet()).orEmpty().sorted()
-        val github = ids.filter { ReleaseSources.normalize(WatchImport.source(it)) == null && !p.contains("pin:$it") }
-        val other = ids.filter { ReleaseSources.normalize(WatchImport.source(it)) != null && !p.contains("pin:$it") }
-        val batch = if (github.size <= BATCH_SIZE) github else {
-            val index = p.getInt("batchIndex", 0) % ((github.size + BATCH_SIZE - 1) / BATCH_SIZE)
-            val slice = github.drop(index * BATCH_SIZE).take(BATCH_SIZE)
-            p.edit().putInt("batchIndex", index + 1).apply()
-            slice
-        }
-        val toCheck = other + batch
+        val now = System.currentTimeMillis()
+        val started = System.nanoTime()
+        val since = inputData.getLong("since", now)
+        val round = inputData.getInt("round", 0)
+        val watched = p.getStringSet("repos", emptySet()).orEmpty().filter { !p.contains("pin:$it") }
+        fun news(id: String, r: AppFeeds.Release) = WatchChecks.age(p,id,r) == 0L && r.files.isNotEmpty() &&
+            WatchChecks.blocked(p, id, UpdateBatch.key(r)) == null &&
+            (WatchChecks.compare(p, id, r, AppUpdates.matchInstalled(ctx,id,r)) ?: 1) > 0
         val alerts = linkedMapOf<String, String>()
         var count = 0
         var failed = 0
         var waiting = 0
-        for (id in toCheck) {
+        for (id in due(watched, since, now) { WatchChecks.tried(p, it) }) {
             ensureActive()
+            if (System.nanoTime() - started > WINDOW_NANOS) { waiting++; continue }
             if (p.getInt("hours", 0) == 0) return@withContext Result.success()
             val channel = WatchChecks.channel(p, id)
             try {
                 val r = WatchChecks.check(p, id, channel, RESERVE)
-                val current = AppUpdates.matchInstalled(ctx,id,r)
                 val key = UpdateBatch.key(r)
-                if (WatchChecks.age(p,id,r) == 0L && r.files.isNotEmpty() && WatchChecks.blocked(p, id, key) == null &&
-                    (WatchChecks.compare(p, id, r, current) ?: 1) > 0 &&
-                    UpdateBatch.alert(key, p.getString("seen:$id", null), p.getString("alert:$id", null), r.tag, null)) alerts[id] = key
+                if (news(id, r) && UpdateBatch.alert(key, p.getString("seen:$id", null), p.getString("alert:$id", null), r.tag, null)) alerts[id] = key
                 count++
             } catch (e: CancellationException) {
                 throw e
@@ -217,14 +240,20 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             }
         }
         ensureActive()
+        // A resumed run replaces the notification, so it repeats what the earlier part of the same check found.
+        val earlier = inputData.getStringArray("alerted").orEmpty().filter { it !in alerts }
+            .mapNotNull { id -> WatchChecks.cached(p, id)?.takeIf { news(id, it) }?.let { id to UpdateBatch.key(it) } }
         val remaining = p.getStringSet("repos", emptySet()).orEmpty()
-        WatchChecks.notify(ctx, alerts.filter { (id, key) ->
+        WatchChecks.notify(ctx, (if (alerts.isEmpty()) emptyMap() else earlier.toMap() + alerts).filter { (id, key) ->
             id in remaining && WatchChecks.blocked(p, id, key) == null && p.getString("seen:$id", null) != key &&
                 p.getString("latestKey:$id", null) == key
         })
-        val skipped = ids.size - toCheck.size
+        if (waiting > 0) {
+            val at = AppFeeds.gate?.resumeAt(RESERVE) ?: (System.currentTimeMillis() + 900_000L)
+            WatchChecks.resume(ctx, since, round + 1, earlier.map { it.first } + alerts.keys, at - System.currentTimeMillis() + 30_000L)
+        }
         p.edit().putLong("lastCheck", System.currentTimeMillis())
-            .putString("lastResult", "$count checked · $failed failed" + (if (waiting > 0) " · $waiting waiting" else "") + if (skipped > 0) " · $skipped deferred" else "").apply()
+            .putString("lastResult", "$count checked · $failed failed" + if (waiting > 0) " · $waiting waiting" else "").apply()
         WatchChecks.revision.update { it + 1 }
         Result.success()
     }

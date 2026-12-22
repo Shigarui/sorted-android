@@ -59,6 +59,7 @@ class App : Application() {
         prefs = Prefs(this)
         ThemeStore.init(this)
         com.shigarui.sorted.games.AppFeeds.gate = githubGate()
+        com.shigarui.sorted.games.AppFeeds.feed = com.shigarui.sorted.games.ReleaseFeed(githubStore("release_feeds"))
         createNotificationChannels()
         SafAndroidOverrides.init(this, prefs)
         BuiltInAdbManager.init(this, prefs)
@@ -131,14 +132,18 @@ class App : Application() {
         AppLog.i("App", "Started Sorted ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     }
 
+    private fun githubStore(name: String): com.shigarui.sorted.games.GithubGate.Store {
+        val p = getSharedPreferences(name, MODE_PRIVATE)
+        return object : com.shigarui.sorted.games.GithubGate.Store {
+            override fun get(key: String) = p.getString(key, null)
+            override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+        }
+    }
+
     private fun githubGate(): com.shigarui.sorted.games.GithubGate {
-        val p = getSharedPreferences("github_gate", MODE_PRIVATE)
         val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
         return com.shigarui.sorted.games.GithubGate(
-            object : com.shigarui.sorted.games.GithubGate.Store {
-                override fun get(key: String) = p.getString(key, null)
-                override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
-            },
+            githubStore("github_gate"),
             network = { runCatching { connectivity.activeNetwork?.networkHandle?.toString() }.getOrNull().orEmpty() },
         )
     }
