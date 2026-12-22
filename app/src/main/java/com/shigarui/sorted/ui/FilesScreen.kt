@@ -21,13 +21,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -82,6 +86,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -612,6 +617,9 @@ fun FilesScreen(
                     .map { File(it.path) }
                 if (targets.isNotEmpty()) powerRename = activePane to targets
             }) else null,
+            onCreateFolder = if (!activePane.inArchive) ({
+                showQuickAccess = false; showNewFolderFor = activePane
+            }) else null,
             otherPaneNumber = if (activePaneId == 0) 2 else 1,
             onGuide = { showQuickAccess = false; showControllerGuide = true },
             onSearch = { showQuickAccess = false; activePane.searchActive = true },
@@ -620,6 +628,7 @@ fun FilesScreen(
             onPlaces = { showQuickAccess = false; onOpenDrawer() },
             onTab = { showQuickAccess = false; UiRequests.tab = it },
             onTrash = { showQuickAccess = false; UiRequests.showTrash = true },
+            onExitApp = { showQuickAccess = false; (ctx as? android.app.Activity)?.finishAffinity() },
             onDismiss = { showQuickAccess = false },
         )
     }
@@ -665,142 +674,162 @@ fun FilesScreen(
                         )
                     }
                 }
-                Box {
-                    IconButton(onClick = { showSortMenu = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, "Sort & options", tint = Pal.Silver)
-                    }
-                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, containerColor = Pal.Sheet) {
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
-                            text = { Text("Game Tools") },
-                            onClick = openGameTools,
-                        )
-                        if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
-                            !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null, tint = Pal.BlueLight) },
-                                text = { Text("Power Rename") },
-                                onClick = {
-                                    showSortMenu = false
-                                    val marked = activePane.entries.filter { it.path in activePane.selectedPaths }
-                                    val targets = (if (marked.isNotEmpty()) marked else activePane.entries.filter { !it.isDir })
-                                        .map { File(it.path) }
-                                    if (targets.isNotEmpty()) powerRename = activePane to targets
-                                },
-                            )
-                        }
-                        // The handheld D-pad controls the file cursor. R2 reaches this menu.
-                        DropdownMenuItem(
-                            text = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },
-                            onClick = { showSortMenu = false; collapsed = !collapsed },
-                        )
-                        // Sort is remembered per folder; folders without their own use the default.
-                        val activeKey = SortRuleEntity.folderKeyOf(activePane.storage, activePane.path)
-                        val ownSort = if (activePane.inArchive) null else App.prefs.folderSort(activeKey)?.let { BrowserSort.of(it) }
-                        val shownSort = ownSort ?: sortMode
-                        DropdownMenuItem(
-                            enabled = false,
-                            text = {
-                                Text(
-                                    if (activePane.inArchive) "Sort (default)" else "Sort this folder",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Pal.BlueLight,
-                                )
-                            },
-                            onClick = {},
-                        )
-                        BrowserSort.entries.forEach { s ->
-                            DropdownMenuItem(
-                                text = { Text(if (shownSort == s) "✓ ${s.label}" else s.label) },
-                                onClick = {
-                                    if (activePane.inArchive) {
-                                        sortMode = s
-                                        App.prefs.sortMode = s.index
-                                    } else {
-                                        App.prefs.setFolderSort(activeKey, s.index)
-                                        folderSortNonce++
-                                    }
-                                    showSortMenu = false
-                                },
-                            )
-                        }
-                        if (ownSort != null) {
-                            DropdownMenuItem(
-                                text = { Text("Use the default here (${sortMode.label})") },
-                                onClick = {
-                                    App.prefs.setFolderSort(activeKey, null)
-                                    folderSortNonce++
-                                    showSortMenu = false
-                                },
-                            )
-                            if (ownSort != sortMode) {
+                IconButton(onClick = { showSortMenu = true }) {
+                    Icon(Icons.AutoMirrored.Filled.Sort, "Sort & options", tint = Pal.Silver)
+                }
+                BarToggle(collapsed, "file headers") { collapsed = !collapsed }
+            }
+
+            // Sort & tools panel (R2) — rendered as a popup pinned to the top-end corner
+            if (showSortMenu) {
+                androidx.compose.ui.window.Popup(
+                    alignment = Alignment.TopEnd,
+                    onDismissRequest = { showSortMenu = false },
+                ) {
+                    Surface(
+                        color = Pal.Sheet,
+                        shadowElevation = 8.dp,
+                        shape = RoundedCornerShape(bottomStart = 12.dp),
+                        modifier = Modifier.widthIn(max = 320.dp)
+                            .windowInsetsPadding(WindowInsets.statusBars),
+                    ) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                            if (!activePane.inArchive) {
                                 DropdownMenuItem(
-                                    text = { Text("Make ${ownSort.label} the default") },
+                                    leadingIcon = { Icon(Icons.Filled.CreateNewFolder, null, tint = Pal.Gold) },
+                                    text = { Text("Create folder") },
+                                    onClick = { showSortMenu = false; showNewFolderFor = activePane },
+                                )
+                            }
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
+                                text = { Text("Game Tools") },
+                                onClick = openGameTools,
+                            )
+                            if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
+                                !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null, tint = Pal.BlueLight) },
+                                    text = { Text("Power Rename") },
                                     onClick = {
-                                        sortMode = ownSort
-                                        App.prefs.sortMode = ownSort.index
+                                        showSortMenu = false
+                                        val marked = activePane.entries.filter { it.path in activePane.selectedPaths }
+                                        val targets = (if (marked.isNotEmpty()) marked else activePane.entries.filter { !it.isDir })
+                                            .map { File(it.path) }
+                                        if (targets.isNotEmpty()) powerRename = activePane to targets
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },
+                                onClick = { showSortMenu = false; collapsed = !collapsed },
+                            )
+                            val activeKey = SortRuleEntity.folderKeyOf(activePane.storage, activePane.path)
+                            val ownSort = if (activePane.inArchive) null else App.prefs.folderSort(activeKey)?.let { BrowserSort.of(it) }
+                            val shownSort = ownSort ?: sortMode
+                            DropdownMenuItem(
+                                enabled = false,
+                                text = {
+                                    Text(
+                                        if (activePane.inArchive) "Sort (default)" else "Sort this folder",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Pal.BlueLight,
+                                    )
+                                },
+                                onClick = {},
+                            )
+                            BrowserSort.entries.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(if (shownSort == s) "✓ ${s.label}" else s.label) },
+                                    onClick = {
+                                        if (activePane.inArchive) {
+                                            sortMode = s
+                                            App.prefs.sortMode = s.index
+                                        } else {
+                                            App.prefs.setFolderSort(activeKey, s.index)
+                                            folderSortNonce++
+                                        }
+                                        showSortMenu = false
+                                    },
+                                )
+                            }
+                            if (ownSort != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Use the default here (${sortMode.label})") },
+                                    onClick = {
                                         App.prefs.setFolderSort(activeKey, null)
                                         folderSortNonce++
                                         showSortMenu = false
                                     },
                                 )
-                            }
-                        }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(if (foldersFirst) "✓ Folders first" else "Folders first (mixed A–Z)") },
-                            onClick = {
-                                foldersFirst = !foldersFirst
-                                App.prefs.foldersFirst = foldersFirst
-                                showSortMenu = false
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (showHidden) "✓ Show hidden files" else "Show hidden files") },
-                            onClick = {
-                                showHidden = !showHidden
-                                App.prefs.showHidden = showHidden
-                                showSortMenu = false
-                            },
-                        )
-                        if (!activePane.inArchive) {
-                            val isStart = App.prefs.startFolder(activePane.id) == (activePane.storage to activePane.path)
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        (if (isStart) "✓ Opens here on start" else "Open here on start") + " (Pane ${activePane.id + 1})"
+                                if (ownSort != sortMode) {
+                                    DropdownMenuItem(
+                                        text = { Text("Make ${ownSort.label} the default") },
+                                        onClick = {
+                                            sortMode = ownSort
+                                            App.prefs.sortMode = ownSort.index
+                                            App.prefs.setFolderSort(activeKey, null)
+                                            folderSortNonce++
+                                            showSortMenu = false
+                                        },
                                     )
+                                }
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(if (foldersFirst) "✓ Folders first" else "Folders first (mixed A–Z)") },
+                                onClick = {
+                                    foldersFirst = !foldersFirst
+                                    App.prefs.foldersFirst = foldersFirst
+                                    showSortMenu = false
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (showHidden) "✓ Show hidden files" else "Show hidden files") },
+                                onClick = {
+                                    showHidden = !showHidden
+                                    App.prefs.showHidden = showHidden
+                                    showSortMenu = false
+                                },
+                            )
+                            if (!activePane.inArchive) {
+                                val isStart = App.prefs.startFolder(activePane.id) == (activePane.storage to activePane.path)
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            (if (isStart) "✓ Opens here on start" else "Open here on start") + " (Pane ${activePane.id + 1})"
+                                        )
+                                    },
+                                    onClick = {
+                                        showSortMenu = false
+                                        if (isStart) {
+                                            App.prefs.setStartFolder(activePane.id, null)
+                                            toast(ctx, "Pane ${activePane.id + 1} opens where you left off")
+                                        } else {
+                                            App.prefs.setStartFolder(activePane.id, activePane.storage, activePane.path)
+                                            toast(ctx, "Pane ${activePane.id + 1} opens ${FilePaths.name(activePane.path)} when Sorted starts")
+                                        }
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Select all in this pane") },
                                 onClick = {
                                     showSortMenu = false
-                                    if (isStart) {
-                                        App.prefs.setStartFolder(activePane.id, null)
-                                        toast(ctx, "Pane ${activePane.id + 1} opens where you left off")
-                                    } else {
-                                        App.prefs.setStartFolder(activePane.id, activePane.storage, activePane.path)
-                                        toast(ctx, "Pane ${activePane.id + 1} opens ${FilePaths.name(activePane.path)} when Sorted starts")
-                                    }
+                                    activePane.selectedPaths = activePane.entries.map { it.path }.toSet()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Re-index folder sizes") },
+                                onClick = {
+                                    showSortMenu = false
+                                    App.folderIndex.indexFolders(activePane.entries, force = true)
+                                    toast(ctx, "Indexing folder sizes…")
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Select all in this pane") },
-                            onClick = {
-                                showSortMenu = false
-                                activePane.selectedPaths = activePane.entries.map { it.path }.toSet()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Re-index folder sizes") },
-                            onClick = {
-                                showSortMenu = false
-                                App.folderIndex.indexFolders(activePane.entries, force = true)
-                                toast(ctx, "Indexing folder sizes…")
-                            },
-                        )
                     }
                 }
-                BarToggle(collapsed, "file headers") { collapsed = !collapsed }
             }
 
             // Live byte-accurate transfer progress banner (survives rotations & tab switches)

@@ -174,19 +174,31 @@ internal object WatchChecks {
 }
 
 class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    companion object {
+        const val BATCH_SIZE = 10
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val p = WatchChecks.prefs(ctx)
         val ids = p.getStringSet("repos", emptySet()).orEmpty().sorted()
+        val github = ids.filter { ReleaseSources.normalize(WatchImport.source(it)) == null && !p.contains("pin:$it") }
+        val other = ids.filter { ReleaseSources.normalize(WatchImport.source(it)) != null && !p.contains("pin:$it") }
+        val batch = if (github.size <= BATCH_SIZE) github else {
+            val index = p.getInt("batchIndex", 0) % ((github.size + BATCH_SIZE - 1) / BATCH_SIZE)
+            val slice = github.drop(index * BATCH_SIZE).take(BATCH_SIZE)
+            p.edit().putInt("batchIndex", index + 1).apply()
+            slice
+        }
+        val toCheck = other + batch
         val alerts = linkedMapOf<String, String>()
         var count = 0
         var failed = 0
         var githubLimited = false
-        for (id in ids) {
+        for (id in toCheck) {
             if (githubLimited && ReleaseSources.normalize(WatchImport.source(id)) == null) continue
             ensureActive()
             if (p.getInt("hours", 0) == 0) return@withContext Result.success()
-            if (p.contains("pin:$id")) continue
             val channel = WatchChecks.channel(p, id)
             try {
                 val r = WatchChecks.check(p, id, channel)
@@ -210,8 +222,9 @@ class AppUpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             id in remaining && WatchChecks.blocked(p, id, key) == null && p.getString("seen:$id", null) != key &&
                 p.getString("latestKey:$id", null) == key
         })
+        val skipped = ids.size - toCheck.size
         p.edit().putLong("lastCheck", System.currentTimeMillis())
-            .putString("lastResult", "$count checked · $failed failed · ${ids.size - count - failed} skipped").apply()
+            .putString("lastResult", "$count checked · $failed failed" + if (skipped > 0) " · $skipped deferred" else "").apply()
         WatchChecks.revision.update { it + 1 }
         Result.success()
     }

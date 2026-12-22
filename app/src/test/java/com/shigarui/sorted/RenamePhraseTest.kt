@@ -173,4 +173,37 @@ class RenamePhraseTest {
         val r = RenamePhrase.parse("clean up")
         assertEquals(2, r.understood.size)
     }
+
+    @Test fun `remove first four numbers`() {
+        val r = RenamePhrase.parse("remove first four numbers")
+        assertFalse(r.isEmpty)
+        assertEquals(Match.REGEX, r.rule.match)
+        assertTrue(r.understood.any { "4 digits" in it })
+        assertEquals("Song Title.mp3", applyRule(r.rule, "0001Song Title.mp3"))
+    }
+
+    @Test fun `remove first 4 digits`() {
+        val r = RenamePhrase.parse("remove first 4 digits")
+        assertFalse(r.isEmpty)
+        assertEquals("Song Title.mp3", applyRule(r.rule, "0001Song Title.mp3"))
+        assertEquals("56 Extra.mp3", applyRule(r.rule, "123456 Extra.mp3"))
+    }
+
+    @Test fun `remove last 4 digits`() {
+        val r = RenamePhrase.parse("remove last 4 digits")
+        assertFalse(r.isEmpty)
+        assertEquals("Song.mp3", applyRule(r.rule, "Song0001.mp3"))
+    }
+
+    @Test fun `remove first six numbers word`() {
+        val r = RenamePhrase.parse("remove first six numbers")
+        assertFalse(r.isEmpty)
+        assertTrue(r.understood.any { "6 digits" in it })
+    }
+
+    @Test fun `remove 8 digits defaults to first`() {
+        val r = RenamePhrase.parse("remove 8 digits")
+        assertFalse(r.isEmpty)
+        assertTrue(r.understood.any { "8 digits" in it })
+    }
 }

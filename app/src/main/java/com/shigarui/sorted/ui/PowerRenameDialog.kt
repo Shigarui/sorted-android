@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -123,8 +125,20 @@ internal fun PowerRenameDialog(files: List<File>, close: () -> Unit, changed: ()
                 }
                 data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> {
+                    val chipColors = FilterChipDefaults.filterChipColors(
+                        containerColor = Pal.Graphite, labelColor = Pal.Silver,
+                    )
+                    @Composable fun Preset(label: String, fill: String) {
+                        FilterChip(
+                            selected = phrase == fill,
+                            onClick = { phrase = fill; omitted = emptySet() },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = chipColors,
+                        )
+                    }
                     val controls: @Composable (Modifier) -> Unit = { modifier ->
-                        Column(modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier.padding(vertical = 4.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = phrase,
                                 onValueChange = { phrase = it; omitted = emptySet() },
@@ -138,22 +152,6 @@ internal fun PowerRenameDialog(files: List<File>, close: () -> Unit, changed: ()
                                     cursorColor = Pal.Gold,
                                 ),
                             )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf("Remove (…)" to "remove everything in parentheses",
-                                    "Remove […]" to "remove brackets",
-                                    "Clean up" to "clean up",
-                                    "Numbers" to "number them",
-                                ).forEach { (label, fill) ->
-                                    FilterChip(
-                                        selected = false,
-                                        onClick = { phrase = fill; omitted = emptySet() },
-                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Pal.Graphite, labelColor = Pal.Silver,
-                                        ),
-                                    )
-                                }
-                            }
                             if (parsed.understood.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     parsed.understood.forEach { line ->
@@ -180,6 +178,48 @@ internal fun PowerRenameDialog(files: List<File>, close: () -> Unit, changed: ()
                                 )
                                 Text("Show regex", color = Pal.Silver, style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.clickable { showRegex = !showRegex })
+                            }
+                            HorizontalDivider(color = Pal.Graphite)
+                            Text("Numbers", style = MaterialTheme.typography.labelMedium, color = Pal.BlueLight)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Preset("Remove all numbers", "remove all numbers")
+                                Preset("Remove leading numbers", "remove numbers at the start")
+                                Preset("Remove trailing numbers", "remove numbers at the end")
+                                Preset("First 4 digits", "remove first 4 digits")
+                                Preset("First 6 digits", "remove first 6 digits")
+                                Preset("First 8 digits", "remove first 8 digits")
+                                Preset("Last 4 digits", "remove last 4 digits")
+                                Preset("Add numbers", "number them")
+                            }
+                            Text("Brackets & groups", style = MaterialTheme.typography.labelMedium, color = Pal.BlueLight)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Preset("Remove (…)", "remove everything in parentheses")
+                                Preset("Remove […]", "remove brackets")
+                                Preset("Remove {…}", "remove curly braces")
+                            }
+                            Text("Separators", style = MaterialTheme.typography.labelMedium, color = Pal.BlueLight)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Preset("Dots → spaces", "replace dots with spaces")
+                                Preset("Underscores → spaces", "replace underscores with spaces")
+                                Preset("Dashes → spaces", "replace dashes with spaces")
+                                Preset("Spaces → underscores", "replace spaces with underscores")
+                                Preset("Clean up", "clean up")
+                            }
+                            Text("Cut sections", style = MaterialTheme.typography.labelMedium, color = Pal.BlueLight)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Preset("After the dash", "remove everything after the dash")
+                                Preset("Before the dash", "remove everything before the dash")
+                                Preset("After underscore", "remove everything after the underscore")
+                                Preset("Before underscore", "remove everything before the underscore")
+                            }
+                            Text("Strip characters", style = MaterialTheme.typography.labelMedium, color = Pal.BlueLight)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Preset("Remove spaces", "remove spaces")
+                                Preset("Remove dashes", "remove dashes")
+                                Preset("Remove dots", "remove dots")
+                                Preset("Remove underscores", "remove underscores")
+                                Preset("Remove symbols", "remove special characters")
+                                Preset("Collapse spaces", "remove extra spaces")
                             }
                         }
                     }
@@ -229,8 +269,8 @@ internal fun PowerRenameDialog(files: List<File>, close: () -> Unit, changed: ()
                             }
                         } else {
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                controls(Modifier.weight(1f))
-                                list(Modifier.weight(1f))
+                                controls(Modifier.weight(0.55f))
+                                list(Modifier.weight(0.45f))
                             }
                         }
                     }

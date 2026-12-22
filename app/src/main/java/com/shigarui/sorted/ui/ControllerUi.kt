@@ -85,9 +85,10 @@ fun QuickAccessDialog(
     onQueue: (() -> Unit)?,
     onGameTools: () -> Unit,
     onPowerRename: (() -> Unit)?,
+    onCreateFolder: (() -> Unit)?,
     otherPaneNumber: Int,
     onGuide: () -> Unit, onSearch: () -> Unit, onSort: () -> Unit, onSwitchPane: () -> Unit, onPlaces: () -> Unit,
-    onTab: (String) -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit,
+    onTab: (String) -> Unit, onTrash: () -> Unit, onExitApp: () -> Unit, onDismiss: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     AlertDialog(
@@ -99,6 +100,7 @@ fun QuickAccessDialog(
                 MenuRow("Controller guide", focus = first, onClick = onGuide)
                 if (onQueue != null) MenuRow("Transfer queue", onClick = onQueue)
                 MenuRow("Search this folder", onClick = onSearch)
+                if (onCreateFolder != null) MenuRow("Create folder", onClick = onCreateFolder)
                 MenuRow("Game Tools", onClick = onGameTools)
                 if (onPowerRename != null) MenuRow("Power Rename", onClick = onPowerRename)
                 MenuRow("Sort & folder tools", onClick = onSort)
@@ -109,6 +111,7 @@ fun QuickAccessDialog(
                 MenuRow("Updates", onClick = { onTab("UPDATES") })
                 MenuRow("Settings", onClick = { onTab("SETTINGS") })
                 MenuRow("Trash", onClick = onTrash)
+                MenuRow("Exit Sorted", onClick = onExitApp)
             }
             FocusOnOpen(first)
         },
@@ -186,7 +189,7 @@ fun ControllerGuideDialog(onDismiss: () -> Unit) {
         "B" to "Close search, clear marks, then up one folder",
         "X" to "Mark / unmark without opening",
         "Y" to "Actions for this file, or for everything marked",
-        "Select / Start" to "Quick access: Game Tools, search, tabs, Trash",
+        "Select / Start" to "Quick access: Create folder, Game Tools, search, tabs, Exit Sorted",
         "In menus and dialogs" to "D-pad moves, A picks, B closes",
     )
     AlertDialog(

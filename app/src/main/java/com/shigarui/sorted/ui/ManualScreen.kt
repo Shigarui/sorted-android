@@ -158,16 +158,22 @@ object ManualContent {
                 ManualEntry(
                     "Power Rename · describe changes in plain English",
                     "Open Power Rename from Quick access (Select / Start) or the Sort menu. Type a phrase like " +
-                        "\"remove everything in parentheses\", \"replace underscores with spaces\", \"remove numbers at the start\", " +
+                        "\"remove everything in parentheses\", \"replace underscores with spaces\", \"remove first 4 digits\", " +
                         "\"add 'Photo - ' at the start\", \"number them\" or \"clean up\". Sorted translates it into a find-and-replace " +
-                        "pattern and shows what each file will look like before anything changes. Quick-phrase chips above the text field " +
-                        "offer common operations. Toggle Show regex to see the generated pattern. Select preview rows to skip them. " +
+                        "pattern and shows what each file will look like before anything changes.\n\n" +
+                        "Below the text field, tappable presets are organized by category: Numbers (remove all, leading, trailing, " +
+                        "or a specific count like first 4/6/8 digits, last 4 digits, add sequential numbers), Brackets & groups " +
+                        "(parentheses, square brackets, curly braces), Separators (dots/underscores/dashes to spaces and back, " +
+                        "clean up), Cut sections (before or after dashes and underscores), and Strip characters (spaces, dashes, " +
+                        "dots, underscores, symbols, collapse extra spaces). Tap any preset to fill the text field and see the " +
+                        "preview instantly.\n\n" +
+                        "Toggle Show regex to see the generated pattern. Select preview rows to skip them. " +
                         "Review, then confirm. Undo is available on the result screen. Works on marked files if any are marked, or all " +
                         "files in the current folder if none are. Only available on local storage, outside archives and protected Android folders.",
                 ),
                 ManualEntry(
                     "Handheld Controls (D-pad & Buttons)",
-                    "On a Retroid, Odin, Anbernic or with a Bluetooth pad, Files works without touching the screen. D-pad or left stick moves a gold cursor inside the list or panel (hold to repeat); the right stick jumps letter by letter like the A–Z scroller. A opens (packages show their actions, never install at once), B closes search, clears marks, then goes up a folder and lands on the folder you came from. X marks a file, Y opens actions for the file or for everything marked; Copy and Move show where they're going first, with Cancel selected. L / R pick pane 1 / pane 2 (on the other tabs they step between tabs), L2 opens the left panel (Places; L2 again closes it), R2 the right panel (Sort & folder tools), Select (or Start) opens Quick access. In menus and dialogs the D-pad moves, A picks and B closes. Settings → Handheld controls has button hints (Auto / Always / Off), Swap A/B and X/Y, the guide and a button test.",
+                    "On a Retroid, Odin, Anbernic or with a Bluetooth pad, Files works without touching the screen. D-pad or left stick moves a gold cursor inside the list or panel (hold to repeat); the right stick jumps letter by letter like the A–Z scroller. A opens (packages show their actions, never install at once), B closes search, clears marks, then goes up a folder and lands on the folder you came from. X marks a file, Y opens actions for the file or for everything marked; Copy and Move show where they're going first, with Cancel selected. L / R pick pane 1 / pane 2 (on the other tabs they step between tabs), L2 opens the left panel (Places; L2 again closes it), R2 the right panel (Sort & folder tools), Select (or Start) opens Quick access, which includes Create folder, Game Tools, Power Rename, tabs, and Exit Sorted. In menus and dialogs the D-pad moves, A picks and B closes. Settings → Handheld controls has button hints (Auto / Always / Off), Swap A/B and X/Y, the guide and a button test.",
                 ),
                 ManualEntry(
                     "Collapse headers and footers for more scrolling space",
@@ -500,7 +506,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Background checks, notifications and minimum release age",
-                    "Open Background checks. Scheduled checks are off by default. Choose 6h, 12h or 24h. Unmetered only and Require charging restrict scheduled checks. Android may delay them. Enable notifications to receive grouped alerts. Tap an alert to review releases. Mark seen suppresses that release.\n\nWant to wait before updating? Set Minimum release age to 1, 3 or 7 days. This delays alerts and bulk updates for dated releases. You can still check manually. Select Off in the age row to remove the delay.",
+                    "Open Background checks. Scheduled checks are off by default. Choose 6h, 12h or 24h. Unmetered only and Require charging restrict scheduled checks. Android may delay them. Enable notifications to receive grouped alerts. Tap an alert to review releases. Mark seen suppresses that release.\n\nBackground checks stagger GitHub watches in batches of 10 to stay inside GitHub's anonymous rate limit (60 requests per hour). Each scheduled run checks all non-GitHub sources plus the next batch of GitHub watches, rotating through the full list over consecutive runs. Check all in the foreground still checks everything at once.\n\nWant to wait before updating? Set Minimum release age to 1, 3 or 7 days. This delays alerts and bulk updates for dated releases. You can still check manually. Select Off in the age row to remove the delay.",
                 ),
                 ManualEntry(
                     "Bulk updates and interrupted downloads",

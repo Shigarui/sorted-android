@@ -551,8 +551,10 @@ class MainActivity : ComponentActivity() {
                     Row(Modifier.fillMaxSize()) {
                         NavigationRail(
                             containerColor = Pal.NavBar,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
                             modifier = Modifier
                                 .fillMaxHeight()
+                                .background(Pal.NavBar)
                                 .windowInsetsPadding(systemBarsAndCutout.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
                                 .verticalScroll(rememberScrollState()),
                         ) {

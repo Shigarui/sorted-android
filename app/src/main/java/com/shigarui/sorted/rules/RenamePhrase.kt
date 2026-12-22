@@ -15,11 +15,22 @@ object RenamePhrase {
 
     private val quoted = Regex("""(?:'([^']+)'|"([^"]+)"|`([^`]+)`)""")
     private val separators = Regex("""[^a-z0-9'".`]+""")
+    private val digitWord = mapOf("one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
+        "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
+        "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15,
+        "sixteen" to 16, "seventeen" to 17, "eighteen" to 18, "nineteen" to 19, "twenty" to 20)
 
     private data class Phrase(val words: List<String>, val lower: String, val quotedText: String?) {
         fun has(vararg ws: String) = ws.any { w ->
             if (' ' in w) lower.contains(" $w ") || lower.endsWith(" $w") || lower.startsWith("$w ")
             else w in words
+        }
+        fun count(): Int? {
+            for (w in words) {
+                w.toIntOrNull()?.let { if (it in 1..99) return it }
+                digitWord[w]?.let { return it }
+            }
+            return null
         }
     }
 
@@ -62,6 +73,20 @@ object RenamePhrase {
         if (p.has("curly braces", "braces", "curly brackets")) {
             val regex = """\s*\{[^{}]*\}"""
             return result(regex, "", "Remove text in {braces}")
+        }
+        val n = p.count()
+        if (n != null && p.has("first", "leading", "starting", "start", "beginning")) {
+            if (p.has("digit", "digits", "character", "characters", "char", "chars", "number", "numbers")) {
+                return result("""^\d{1,$n}""", "", "Remove first $n digits")
+            }
+        }
+        if (n != null && p.has("last", "trailing", "ending", "end")) {
+            if (p.has("digit", "digits", "character", "characters", "char", "chars", "number", "numbers")) {
+                return result("""\d{1,$n}$""", "", "Remove last $n digits")
+            }
+        }
+        if (n != null && p.has("digit", "digits", "number", "numbers")) {
+            return result("""^\d{1,$n}""", "", "Remove first $n digits")
         }
         if (p.has("numbers at the start", "leading numbers", "starting numbers", "numbers from the start", "numbers at the beginning")) {
             return result("""^\d+[\s._-]*""", "", "Remove leading numbers")
