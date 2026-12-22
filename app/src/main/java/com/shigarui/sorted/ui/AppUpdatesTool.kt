@@ -539,9 +539,11 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
     Text("Signer SHA-256 · ${candidate.signer}", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
     if (candidate.rotates(current?.signer) || candidate.rotates(AppUpdates.prefs(ctx).getString("sign:$id", null)))
         Text("Publisher rotated signing key (verified lineage)", color = Pal.Mint)
-    if (reason != null) Text(reason, color = Pal.Gold)
+    val sameVersion = reason == "Already installed"
+    if (reason != null && !sameVersion) Text(reason, color = Pal.Gold)
     else {
-        Text(if (current == null) "No visible installed copy. Confirm the package and fingerprint with the publisher before trusting it."
+        if (sameVersion) Text("Same version is already installed", color = Pal.Gold)
+        else Text(if (current == null) "No visible installed copy. Confirm the package and fingerprint with the publisher before trusting it."
             else "Matches the installed signer. Android will ask for confirmation.", color = Pal.Text)
         Button(enabled = !checking, onClick = {
             checking = true
@@ -573,7 +575,7 @@ private fun InstallReview(id: String, ready: AppUpdates.Ready, current: UpdatePo
                     notice = "Could not start installation. Recheck the release and download again."
                 } finally { checking = false }
             }
-        }) { Text(if (checking) "Preparing…" else if (backupOn && current != null) "Back up and install" else if (current == null) "Trust signer and install" else "Install update") }
+        }) { Text(if (checking) "Preparing…" else if (sameVersion) "Install anyway" else if (backupOn && current != null) "Back up and install" else if (current == null) "Trust signer and install" else "Install update") }
     }
     if (checking) {
         AlertDialog(onDismissRequest = {}, title = { Text("Preparing ${candidate.pkg}") },

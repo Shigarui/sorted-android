@@ -698,24 +698,60 @@ fun FilesScreen(
                                 .windowInsetsPadding(WindowInsets.statusBars)
                                 .clickable(enabled = false, onClick = {}),
                         ) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                        var menuCursor by remember { mutableIntStateOf(0) }
+                        val menuActions = remember { mutableListOf<() -> Unit>() }
+                        val menuScrollState = rememberScrollState()
+                        LaunchedEffect(Unit) {
+                            Controller.commands.collect { cmd ->
+                                when (cmd) {
+                                    Cmd.UP -> menuCursor = (menuCursor - 1).coerceAtLeast(0)
+                                    Cmd.DOWN -> menuCursor = (menuCursor + 1).coerceAtMost(menuActions.lastIndex.coerceAtLeast(0))
+                                    Cmd.A -> menuActions.getOrNull(menuCursor)?.invoke()
+                                    Cmd.B, Cmd.R2 -> showSortMenu = false
+                                    else -> {}
+                                }
+                            }
+                        }
+                        Column(Modifier.verticalScroll(menuScrollState).padding(vertical = 4.dp)) {
+                        var idx = 0
+                        menuActions.clear()
+                        @Composable fun SortItem(
+                            label: @Composable () -> Unit,
+                            leadingIcon: (@Composable () -> Unit)? = null,
+                            enabled: Boolean = true,
+                            onClick: () -> Unit,
+                        ) {
+                            if (!enabled) {
+                                DropdownMenuItem(enabled = false, text = label, onClick = {})
+                                return
+                            }
+                            val myIdx = idx++
+                            menuActions.add(onClick)
+                            val bg = if (menuCursor == myIdx) Pal.BlueLight.copy(alpha = 0.18f) else Color.Transparent
+                            DropdownMenuItem(
+                                modifier = Modifier.background(bg),
+                                leadingIcon = leadingIcon,
+                                text = label,
+                                onClick = onClick,
+                            )
+                        }
                             if (!activePane.inArchive) {
-                                DropdownMenuItem(
+                                SortItem(
                                     leadingIcon = { Icon(Icons.Filled.CreateNewFolder, null, tint = Pal.Gold) },
-                                    text = { Text("Create folder") },
+                                    label = { Text("Create folder") },
                                     onClick = { showSortMenu = false; showNewFolderFor = activePane },
                                 )
                             }
-                            DropdownMenuItem(
+                            SortItem(
                                 leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
-                                text = { Text("Game Tools") },
+                                label = { Text("Game Tools") },
                                 onClick = { showSortMenu = false; openGameTools() },
                             )
                             if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
                                 !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {
-                                DropdownMenuItem(
+                                SortItem(
                                     leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null, tint = Pal.BlueLight) },
-                                    text = { Text("Power Rename") },
+                                    label = { Text("Power Rename") },
                                     onClick = {
                                         showSortMenu = false
                                         val marked = activePane.entries.filter { it.path in activePane.selectedPaths }
@@ -725,16 +761,16 @@ fun FilesScreen(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },
+                            SortItem(
+                                label = { Text(if (collapsed) "Expand file headers" else "Collapse file headers") },
                                 onClick = { showSortMenu = false; collapsed = !collapsed },
                             )
                             val activeKey = SortRuleEntity.folderKeyOf(activePane.storage, activePane.path)
                             val ownSort = if (activePane.inArchive) null else App.prefs.folderSort(activeKey)?.let { BrowserSort.of(it) }
                             val shownSort = ownSort ?: sortMode
-                            DropdownMenuItem(
+                            SortItem(
                                 enabled = false,
-                                text = {
+                                label = {
                                     Text(
                                         if (activePane.inArchive) "Sort (default)" else "Sort this folder",
                                         style = MaterialTheme.typography.labelMedium,
@@ -744,8 +780,8 @@ fun FilesScreen(
                                 onClick = {},
                             )
                             BrowserSort.entries.forEach { s ->
-                                DropdownMenuItem(
-                                    text = { Text(if (shownSort == s) "✓ ${s.label}" else s.label) },
+                                SortItem(
+                                    label = { Text(if (shownSort == s) "✓ ${s.label}" else s.label) },
                                     onClick = {
                                         if (activePane.inArchive) {
                                             sortMode = s
@@ -759,8 +795,8 @@ fun FilesScreen(
                                 )
                             }
                             if (ownSort != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Use the default here (${sortMode.label})") },
+                                SortItem(
+                                    label = { Text("Use the default here (${sortMode.label})") },
                                     onClick = {
                                         App.prefs.setFolderSort(activeKey, null)
                                         folderSortNonce++
@@ -768,8 +804,8 @@ fun FilesScreen(
                                     },
                                 )
                                 if (ownSort != sortMode) {
-                                    DropdownMenuItem(
-                                        text = { Text("Make ${ownSort.label} the default") },
+                                    SortItem(
+                                        label = { Text("Make ${ownSort.label} the default") },
                                         onClick = {
                                             sortMode = ownSort
                                             App.prefs.sortMode = ownSort.index
@@ -781,16 +817,16 @@ fun FilesScreen(
                                 }
                             }
                             HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(if (foldersFirst) "✓ Folders first" else "Folders first (mixed A–Z)") },
+                            SortItem(
+                                label = { Text(if (foldersFirst) "✓ Folders first" else "Folders first (mixed A–Z)") },
                                 onClick = {
                                     foldersFirst = !foldersFirst
                                     App.prefs.foldersFirst = foldersFirst
                                     showSortMenu = false
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (showHidden) "✓ Show hidden files" else "Show hidden files") },
+                            SortItem(
+                                label = { Text(if (showHidden) "✓ Show hidden files" else "Show hidden files") },
                                 onClick = {
                                     showHidden = !showHidden
                                     App.prefs.showHidden = showHidden
@@ -799,8 +835,8 @@ fun FilesScreen(
                             )
                             if (!activePane.inArchive) {
                                 val isStart = App.prefs.startFolder(activePane.id) == (activePane.storage to activePane.path)
-                                DropdownMenuItem(
-                                    text = {
+                                SortItem(
+                                    label = {
                                         Text(
                                             (if (isStart) "✓ Opens here on start" else "Open here on start") + " (Pane ${activePane.id + 1})"
                                         )
@@ -817,15 +853,15 @@ fun FilesScreen(
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Select all in this pane") },
+                            SortItem(
+                                label = { Text("Select all in this pane") },
                                 onClick = {
                                     showSortMenu = false
                                     activePane.selectedPaths = activePane.entries.map { it.path }.toSet()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Re-index folder sizes") },
+                            SortItem(
+                                label = { Text("Re-index folder sizes") },
                                 onClick = {
                                     showSortMenu = false
                                     App.folderIndex.indexFolders(activePane.entries, force = true)
@@ -2042,9 +2078,11 @@ private fun FilePaneView(
                     val (first, last, rows) = fullyVisible()
                     CursorMath.scrollTarget(pane.cursor, first, last, rows)?.let { listState.animateScrollToItem(it) }
                 }
+                val curSortMenuOpen by rememberUpdatedState(showSortMenu)
                 LaunchedEffect(isActive) {
                     if (!isActive) return@LaunchedEffect
                     Controller.commands.collect { cmd ->
+                        if (curSortMenuOpen) return@collect
                         when (cmd) {
                             Cmd.UP, Cmd.DOWN -> pane.moveCursor(CursorMath.move(pane.cursor, pane.entries.size, cmd))
                             Cmd.LETTER_UP, Cmd.LETTER_DOWN -> {

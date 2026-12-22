@@ -250,7 +250,8 @@ internal object AppUpdates {
         }
         check(digest.digest().hex() == ready.hash)
         val current = installed(ctx, ready.identity.pkg)
-        check(current == reviewed && reason(ctx, id, ready.identity, current) == null)
+        val block = reason(ctx, id, ready.identity, current)
+        check(current == reviewed && (block == null || block == "Already installed"))
         check(WatchChecks.blocked(WatchChecks.prefs(ctx), id, ready.releaseKey) == null)
         approve(ctx, id, ready.identity)
         WatchChecks.prefs(ctx).edit().putLong("code:$id", ready.identity.code)
