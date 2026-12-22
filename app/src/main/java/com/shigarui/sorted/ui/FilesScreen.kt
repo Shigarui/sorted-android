@@ -683,16 +683,21 @@ fun FilesScreen(
             // Sort & tools panel (R2) — rendered as a popup pinned to the top-end corner
             if (showSortMenu) {
                 androidx.compose.ui.window.Popup(
-                    alignment = Alignment.TopEnd,
+                    alignment = Alignment.TopStart,
                     onDismissRequest = { showSortMenu = false },
                 ) {
-                    Surface(
-                        color = Pal.Sheet,
-                        shadowElevation = 8.dp,
-                        shape = RoundedCornerShape(bottomStart = 12.dp),
-                        modifier = Modifier.widthIn(max = 320.dp)
-                            .windowInsetsPadding(WindowInsets.statusBars),
-                    ) {
+                    Box(Modifier.fillMaxSize().clickable(
+                        indication = null,
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    ) { showSortMenu = false }) {
+                        Surface(
+                            color = Pal.Sheet,
+                            shadowElevation = 8.dp,
+                            shape = RoundedCornerShape(bottomStart = 12.dp),
+                            modifier = Modifier.align(Alignment.TopEnd).widthIn(max = 320.dp)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .clickable(enabled = false, onClick = {}),
+                        ) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                             if (!activePane.inArchive) {
                                 DropdownMenuItem(
@@ -828,6 +833,7 @@ fun FilesScreen(
                                 },
                             )
                         }
+                    }
                     }
                 }
             }
