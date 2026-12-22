@@ -80,13 +80,16 @@ internal object AppFeeds {
         ReleaseSources.baseClient.newBuilder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build()
     }
 
-    class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
+    open class CheckError(val reason: String, val stop: Boolean = false) : Exception(reason)
+    private class TooLarge : CheckError("GitHub sent a page that is too large for Sorted to read.")
 
     private data class Page(val raw: String, val etag: String?, val time: Long)
     private val pages = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Page>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
     })
     @Volatile internal var cacheDir: java.io.File? = null
+    @Volatile internal var gate: GithubGate? = null
+    private val large = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // Disk entries always require server revalidation, including after process death.
     private fun diskFile(key: String): java.io.File? {
@@ -130,22 +133,28 @@ internal object AppFeeds {
         val minutes = reset?.takeIf { it > now }?.let { (it-now+59)/60 }
         return if (minutes == null) "GitHub access limited. Try again later." else "GitHub access limited. Retry in $minutes min."
     }
-    internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, stable: Boolean = false, now: () -> Long = System::nanoTime): String {
+    internal suspend fun page(id: String, client: okhttp3.Call.Factory = http, stable: Boolean = false,
+        rows: Int = 20, reserve: Int = 0, now: () -> Long = System::nanoTime): String {
         val mutex = locks[id.hashCode() and 15]
         mutex.lock()
         try {
-            val path = if (stable) "$id/releases/latest" else "$id/releases?per_page=20"
+            val path = if (stable) "$id/releases/latest" else "$id/releases?per_page=$rows"
             val memory = pages[path]
             if (memory != null && now() - memory.time in 0L until 15_000_000_000L) return memory.raw
             val cached = memory ?: load(path)
             val request = Request.Builder().url("https://api.github.com/repos/$path")
                 .header("User-Agent", ReleaseSources.UA)
                 .apply { cached?.etag?.let { header("If-None-Match", it) } }.build()
-            return client.newCall(request).executeCancellable().use { response ->
+            val gate = gate
+            return (gate?.send(client, request, reserve) ?: client.newCall(request).executeCancellable()).use { response ->
                 val page = when (response.code) {
-                    200 -> Page(readBounded(checkNotNull(response.body).byteStream()), response.header("ETag"), now())
+                    200 -> {
+                        val raw = try { readBounded(checkNotNull(response.body).byteStream()) }
+                            catch (_: IllegalArgumentException) { throw TooLarge() }
+                        Page(raw, response.header("ETag"), now())
+                    }
                     304 -> cached?.copy(time = now()) ?: throw CheckError("Missing cached release")
-                    403, 429 -> throw CheckError(rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()), true)
+                    403, 429 -> throw gate?.limited() ?: CheckError(rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()), true)
                     404 -> throw CheckError("Repository or release unavailable")
                     in 300..399 -> throw CheckError("Repository moved. Review its address.")
                     else -> throw CheckError("GitHub returned HTTP " + response.code)
@@ -157,19 +166,26 @@ internal object AppFeeds {
         } finally { mutex.unlock() }
     }
 
-    suspend fun latest(id: String, channel: Channel = Channel.Stable, accept: (String) -> Boolean = { true }): Release {
+    suspend fun latest(id: String, channel: Channel = Channel.Stable, reserve: Int = 0, accept: (String) -> Boolean = { true }): Release {
         require(repo(id) == id)
         if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel, accept)
-        return github(id, channel, http, accept)
+        return github(id, channel, http, reserve, accept)
     }
 
-    internal suspend fun github(id: String, channel: Channel, client: okhttp3.Call.Factory, accept: (String) -> Boolean): Release {
-        val recent = page(id, client)
+    /** Projects with very long file lists pass the 1 MiB page limit. Those are read five releases at a time. */
+    private suspend fun recent(id: String, client: okhttp3.Call.Factory, reserve: Int): String {
+        if (id !in large) try { return page(id, client, reserve = reserve) } catch (_: TooLarge) { large.add(id) }
+        return page(id, client, rows = 5, reserve = reserve)
+    }
+
+    internal suspend fun github(id: String, channel: Channel, client: okhttp3.Call.Factory, reserve: Int = 0,
+        accept: (String) -> Boolean): Release {
+        val recent = recent(id, client, reserve)
         return try {
             parse(recent, channel, accept = accept)
         } catch (e: CheckError) {
             if (channel != Channel.Stable || e.stop) throw e
-            parse(page(id, client, stable = true), Channel.Stable, accept = accept)
+            parse(page(id, client, stable = true, reserve = reserve), Channel.Stable, accept = accept)
         }
     }
 }

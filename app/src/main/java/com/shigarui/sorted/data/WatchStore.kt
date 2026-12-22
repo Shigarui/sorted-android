@@ -20,7 +20,7 @@ internal object WatchStore {
             for (prefix in keys[index]) patch[key(prefix,id)] = null
         for ((id, ch) in old) {
             if (next[id] == ch) continue
-            val target = next.keys.singleOrNull { WatchImport.source(it) == WatchImport.source(id) && next[it] == ch } ?: continue
+            val target = next.keys.singleOrNull { WatchImport.source(it).equals(WatchImport.source(id), true) && next[it] == ch } ?: continue
             for (prefix in keys[index]) {
                 if (prefix.startsWith("variant:") && prefix != "variant:" + ch.name) continue
                 snapshot[key(prefix,id)]?.let { patch[key(prefix,target)] = it }
@@ -46,6 +46,20 @@ internal object WatchStore {
             edit.apply()
         }
         old.keys.filter { old[it] != next[it] }.forEach { AppUpdates.clear(it) }
+    }
+    /** Moves a watch saved with capital letters, which the checker refuses, to its [good] id with all its settings. */
+    fun recase(ctx: Context, bad: String, good: String) {
+        val p = WatchChecks.prefs(ctx)
+        val repos = p.getStringSet("repos", emptySet()).orEmpty()
+        if (bad !in repos) return
+        if (good in repos) purge(ctx, bad) else {
+            val channel = WatchChecks.channel(p, bad)
+            migrate(ctx, mapOf(bad to channel), mapOf(good to channel))
+        }
+        // Its failures only ever described the capital letters.
+        val edit = p.edit().putStringSet("repos", repos - bad + good)
+        if (good !in repos) edit.remove("failure:$good").remove("failCount:$good")
+        edit.apply()
     }
     fun purge(ctx: Context, id: String) = migrate(ctx, mapOf(id to WatchChecks.channel(WatchChecks.prefs(ctx), id)), emptyMap())
 }

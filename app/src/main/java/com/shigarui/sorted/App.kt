@@ -58,6 +58,7 @@ class App : Application() {
         }
         prefs = Prefs(this)
         ThemeStore.init(this)
+        com.shigarui.sorted.games.AppFeeds.gate = githubGate()
         createNotificationChannels()
         SafAndroidOverrides.init(this, prefs)
         BuiltInAdbManager.init(this, prefs)
@@ -130,10 +131,23 @@ class App : Application() {
         AppLog.i("App", "Started Sorted ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     }
 
+    private fun githubGate(): com.shigarui.sorted.games.GithubGate {
+        val p = getSharedPreferences("github_gate", MODE_PRIVATE)
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        return com.shigarui.sorted.games.GithubGate(
+            object : com.shigarui.sorted.games.GithubGate.Store {
+                override fun get(key: String) = p.getString(key, null)
+                override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+            },
+            network = { runCatching { connectivity.activeNetwork?.networkHandle?.toString() }.getOrNull().orEmpty() },
+        )
+    }
+
     private fun seedSelfWatch() {
         val p = getSharedPreferences("app_watches", MODE_PRIVATE)
+        val id = "shigarui/sorted-android"
+        com.shigarui.sorted.data.WatchStore.recase(this, "Shigarui/sorted-android", id) // as 1.0.36 and 1.0.37 saved it
         if (!p.getBoolean("seeded", false)) {
-            val id = "Shigarui/sorted-android"
             val repos = p.getStringSet("repos", emptySet()).orEmpty().toMutableSet()
             if (repos.add(id)) {
                 p.edit().putStringSet("repos", repos).putString("channel:$id", "Stable").putBoolean("seeded", true).apply()

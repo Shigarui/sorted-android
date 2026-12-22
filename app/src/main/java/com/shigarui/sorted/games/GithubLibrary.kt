@@ -72,11 +72,11 @@ internal object GithubLibrary {
         val request = Request.Builder()
             .url("https://api.github.com/users/$user/$kind?per_page=100&page=$page")
             .header("User-Agent",ReleaseSources.UA).build()
-        return client.newCall(request).executeCancellable().use { response ->
+        return (AppFeeds.gate?.send(client, request) ?: client.newCall(request).executeCancellable()).use { response ->
             when (response.code) {
                 200 -> Unit
                 404 -> throw AppFeeds.CheckError("GitHub profile unavailable. Check the username.")
-                403, 429 -> throw AppFeeds.CheckError(AppFeeds.rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()))
+                403, 429 -> throw AppFeeds.gate?.limited() ?: AppFeeds.CheckError(AppFeeds.rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()))
                 else -> throw AppFeeds.CheckError("GitHub returned HTTP " + response.code)
             }
             val rows = try {

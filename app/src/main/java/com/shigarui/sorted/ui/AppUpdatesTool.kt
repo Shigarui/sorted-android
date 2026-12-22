@@ -137,27 +137,28 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
         busy = true
         scope.launch {
             try {
-                var githubLimited = false
+                var waiting = 0
+                var wait = ""
                 for ((i, id) in ids.withIndex()) {
                     message = "Checking ${i + 1}/${ids.size} · $id"
                     try {
-                        if (githubLimited && ReleaseSources.normalize(WatchImport.source(id)) == null)
-                            throw AppFeeds.CheckError("GitHub access limited. Try again later.", true)
                         val selected = channel(id)
                         results[id] = WatchChecks.check(prefs, id, selected)
                         errors.remove(id)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: AppFeeds.CheckError) {
-                        errors[id] = e.reason
-                    WatchChecks.failure(prefs,id,e.reason,e.stop)
-                        if (e.stop) githubLimited = true
+                        WatchChecks.failure(prefs,id,e.reason,e.stop)
+                        val failure = prefs.getString("failure:$id", null)
+                        if (failure == null) errors.remove(id) else errors[id] = failure
+                        if (e.stop) { waiting++; wait = e.reason }
                     } catch (_: Exception) {
                         errors[id] = "Could not read release. Check connection or try later."
                     WatchChecks.failure(prefs,id,errors[id].orEmpty())
                     }
                 }
-                message = "Checked ${ids.size} · ${ids.count { it in errors }} unavailable"
+                message = "Checked ${ids.size - waiting} · ${ids.count { it in errors }} unavailable" +
+                    if (waiting > 0) " · $waiting waiting. $wait Updates already found stay listed." else ""
                 if (bulk) reviewBatch()
             } finally { busy = false }
         }

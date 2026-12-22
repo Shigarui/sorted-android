@@ -80,8 +80,13 @@ internal object ReleaseSources {
 
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", UA)
 
-    private suspend fun read(url: String): String = client.newCall(request(url).build()).executeCancellable().use { r ->
-        if (r.code != 200) throw CheckError("Source returned HTTP " + r.code, r.code == 403 || r.code == 429)
+    private suspend fun send(request: Request) = AppFeeds.gate?.takeIf { request.url.host == GithubGate.HOST }
+        ?.send(client, request) ?: client.newCall(request).executeCancellable()
+
+    private suspend fun read(url: String): String = send(request(url).build()).use { r ->
+        // Only GitHub answers 403 for "slow down". Elsewhere it means this project cannot be read.
+        if (r.code != 200) throw CheckError("Source returned HTTP " + r.code,
+            r.code == 429 || r.code == 403 && r.request.url.host == GithubGate.HOST)
         AppFeeds.readBounded(checkNotNull(r.body).byteStream())
     }
 

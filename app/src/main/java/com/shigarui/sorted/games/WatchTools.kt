@@ -85,6 +85,9 @@ internal object WatchTools {
         return (delay - (now - published).coerceAtLeast(0)).coerceAtLeast(0)
     }
     fun failureCount(previous: Int, limited: Boolean) = if (limited) previous else previous.coerceIn(0,9998)+1
+    /** Being told to wait says nothing about the app, so it keeps its earlier state and is not a failed check. */
+    fun failureText(previous: String?, reason: String, limited: Boolean) =
+        if (!limited) reason else previous?.takeUnless { it.startsWith("GitHub access limited") }
 
     fun flags(release: Release?, installed: String?, error: String?, archived: Boolean, now: Long,
         comparison: Int? = release?.let { VersionRules.compare(it.tag, installed) }, failures: Int = 0, skipped: Int = 0): List<String> =
