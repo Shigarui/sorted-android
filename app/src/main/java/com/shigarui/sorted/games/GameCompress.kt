@@ -41,6 +41,7 @@ object GameCompress {
                 f.name.lowercase() in cueTracks -> null
                 ext == "cue" -> CueSheet.files(f).takeIf { it.isNotEmpty() }?.let { names -> Job(f, listOf(f) + names.map { File(dir, it) }) }
                 ext in Console.ARCHIVE_EXTS || ext in setOf("chd", "rvz", "cso", "pbp", "wbfs", "m3u") -> null
+                Console.byExt(ext)?.sortOnly == true -> null
                 Console.byExt(ext) != null || ext in setOf("iso", "bin", "gdi", "cdi") -> Job(f, listOf(f))
                 else -> null
             }
@@ -52,7 +53,7 @@ object GameCompress {
         val candidates = files.filter { f ->
             val ext = f.extension.lowercase()
             val console = Console.byExt(ext)
-            console != null && !console.isDisc && console != Console.FDS && ext !in Console.DISC_EXTS &&
+            console != null && !console.isDisc && !console.sortOnly && console != Console.FDS && ext !in Console.DISC_EXTS &&
                 !f.name.startsWith(".") && f.isFile && f.length() > 0 &&
                 (ext != "md" || Console.isGenesisDump(f))
         }.map { Job(it, listOf(it)) }.sortedBy { it.main.name.lowercase() }

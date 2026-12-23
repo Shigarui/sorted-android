@@ -140,6 +140,7 @@ class RetroAchievements(private val dir: File, private val user: () -> String, p
         val src = RomHash.source(f) ?: return Result(f, null, Status.NOT_CHECKED, detail = "Can't read")
         val console = if (src.innerName != null) Console.byExt(src.innerName.substringAfterLast('.', "")) else Console.detect(f)
         if (console == null) return Result(f, null, Status.NOT_CHECKED, detail = "Console not recognised")
+        if (console.sortOnly) return Result(f, console, Status.NOT_CHECKED, detail = "${console.label} games aren't checked")
         if (console.isDisc || console.raId == 0) return Result(f, console, Status.NOT_CHECKED, detail = DISC_NOTE)
         if (src.size !in 1L..1073741824L) return Result(f, console, Status.NOT_CHECKED, detail = "Unknown or excessive size")
         val (stream, closer) = RomHash.open(src)

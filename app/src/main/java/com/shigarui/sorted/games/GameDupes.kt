@@ -107,7 +107,10 @@ object GameDupes {
      * the same game for two consoles is never touched. A file already chosen as an exact duplicate is skipped.
      */
     fun oneGameOneRom(files: List<File>, preferredRegions: List<String>, exclude: Set<File> = emptySet()): List<Group> {
+        val sortOnly = Console.entries.filter { it.sortOnly }.map { it.name }.toSet()
         return files.filter { it !in exclude && !GameNames.isModified(it.nameWithoutExtension) }
+            // A Switch update or DLC file can share its game's title, so none of them count as spare versions
+            .filter { consoleKey(it) !in sortOnly }
             .groupBy {
                 val n = it.nameWithoutExtension
                 // Unusual tags stay in the key, so "Game (USA) (Kaizo)" never groups with "Game (USA)"

@@ -407,7 +407,7 @@ fun RuleEditorDialog(
                 }
                 if (action == RuleAction.SORT_GAMES) {
                     Text(
-                        "Each game goes into a console folder under the destination (snes, psx, gba, megadrive…). Sorted recognises games by extension and, on phone storage, by looking inside .bin, .iso, .cue, zip and 7z files; anything else is left alone. A .cue moves with its track files. Keep the pattern as * to sort every game.",
+                        "Each game goes into a console folder under the destination (snes, psx, gba, switch…). Sorted recognises games by extension and, on phone storage, by looking inside .bin, .iso, .cue, zip and 7z files; anything else is left alone. A .cue moves with its track files. Keep the pattern as * to sort every game.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Pal.Silver,
                     )

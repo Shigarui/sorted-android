@@ -306,7 +306,7 @@ private fun SortTool(folder: String, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var dest by remember { mutableStateOf(folder) }
     var instant by remember { mutableStateOf(true) }
-    Text("Makes a \"Sort games\" rule: games landing in this folder go to <destination>/<console>, e.g. ROMs/snes, ROMs/psx. A .cue moves with its tracks; files that aren't games stay where they are. You can edit or turn it off on the Rules screen.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+    Text("Makes a \"Sort games\" rule: games landing in this folder go to <destination>/<console>, e.g. ROMs/snes, ROMs/psx. A .cue moves with its tracks; Switch files (.nsp, .nsz, .xci, .xcz) go to switch/ unchanged; files that aren't games stay where they are. You can edit or turn it off on the Rules screen.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
     androidx.compose.material3.OutlinedTextField(dest, { dest = it }, label = { Text("Destination folder") }, singleLine = true, modifier = Modifier.stickField().fillMaxWidth().padding(top = 8.dp))
     Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AssistChipLike("This folder") { dest = folder }

@@ -419,7 +419,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Sort Games Into Console Folders",
-                    "Game tools → Sort into console folders makes a rule (or pick the 'Sort games' action in any rule): games go to <destination>/snes, psx, gba, megadrive… (ES-DE folder names). Sorted recognises games by extension and by looking inside .bin, .iso, .cue, zip and 7z files; a .cue moves with its tracks, and a matching .srm save moves with its game; other files stay put.",
+                    "Game tools → Sort into console folders makes a rule (or pick the 'Sort games' action in any rule): games go to <destination>/snes, psx, gba, megadrive… (ES-DE folder names). Sorted recognises games by extension and by looking inside .bin, .iso, .cue, zip and 7z files; a .cue moves with its tracks, and a matching .srm save moves with its game; other files stay put.\n\nNintendo Switch files (.nsp, .nsz, .xci, .xcz) go to <destination>/switch. Sorted only moves them: it never converts, compresses or renames them, and One Version per Game leaves them alone because updates and DLC can look like spare versions. To use a folder with another name, make a Move rule for those four extensions instead.",
                 ),
                 ManualEntry(
                     "Duplicates & One Version per Game",

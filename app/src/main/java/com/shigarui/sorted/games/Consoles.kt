@@ -7,7 +7,7 @@ import java.io.RandomAccessFile
  * Consoles Sorted knows. [folder] is the ES-DE style folder name used by "Sort games" rules and the collection
  * report; [noIntro] / [redump] name the libretro-database list; [raId] is the RetroAchievements console id
  * (0 when Sorted can't check it); [headerBytes] is a copier/emulator header that some lists and RetroAchievements
- * leave out of the hash.
+ * leave out of the hash. [sortOnly] games are recognised and moved, never compressed, converted or thinned out.
  */
 enum class Console(
     val label: String,
@@ -18,6 +18,7 @@ enum class Console(
     val raId: Int = 0,
     val headerBytes: Int = 0,
     val isDisc: Boolean = false,
+    val sortOnly: Boolean = false,
 ) {
     NES("NES / Famicom", "nes", setOf("nes", "unh", "unf"), "Nintendo - Nintendo Entertainment System", raId = 7, headerBytes = 16),
     FDS("Famicom Disk System", "fds", setOf("fds"), "Nintendo - Family Computer Disk System", raId = 81, headerBytes = 16),
@@ -52,7 +53,8 @@ enum class Console(
     DC("Dreamcast", "dreamcast", setOf("gdi", "cdi"), redump = "Sega - Dreamcast", raId = 40, isDisc = true),
     GC("GameCube", "gc", setOf("gcm", "rvz"), redump = "Nintendo - GameCube", raId = 16, isDisc = true),
     WII("Wii", "wii", setOf("wbfs"), redump = "Nintendo - Wii", isDisc = true),
-    PCECD("PC Engine CD", "pcenginecd", emptySet(), redump = "NEC - PC Engine CD - TurboGrafx-CD", raId = 76, isDisc = true);
+    PCECD("PC Engine CD", "pcenginecd", emptySet(), redump = "NEC - PC Engine CD - TurboGrafx-CD", raId = 76, isDisc = true),
+    SWITCH("Nintendo Switch", "switch", setOf("nsp", "nsz", "xci", "xcz"), sortOnly = true);
 
     val listName: String? get() = noIntro ?: redump
 
