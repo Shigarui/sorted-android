@@ -400,7 +400,7 @@ fun RuleEditorDialog(
                 safetyProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Pal.Coral) }
                 if (action == RuleAction.DELETE) {
                     Text(
-                        "On phone storage, deleted files go to Sorted's trash for 30 days (if Use trash is on in Settings); elsewhere they're deleted for good. Use Dry Run on the Rules screen first to see what would go.",
+                        "On phone storage, deleted files go to Sorted's trash for 30 days (if Use trash is on in Settings). Google Drive and OneDrive use their own trash; elsewhere they're deleted for good. Use Dry Run on the Rules screen first to see what would go.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Pal.Coral,
                     )

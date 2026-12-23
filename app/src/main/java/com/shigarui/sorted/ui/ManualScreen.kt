@@ -116,7 +116,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Step 3: Trash",
-                    "On (recommended): deletes go to a hidden .SortedTrash folder for 30 days and can be restored from the drawer → Trash. A second switch does the same on SD cards and USB drives, each keeping its own trash. Off: deletes are permanent. NAS, cloud and picked (SAF) folders always delete for good. Later: Settings → Search index & Trash.",
+                    "On (recommended): deletes go to a hidden .SortedTrash folder for 30 days and can be restored from the drawer → Trash. A second switch does the same on SD cards and USB drives, each keeping its own trash. Off: deletes are permanent. Google Drive deletes go to Google Drive's trash and OneDrive deletes to OneDrive's recycle bin. NAS, other connections and picked (SAF) folders delete for good. Later: Settings → Search index & Trash.",
                 ),
                 ManualEntry(
                     "Step 4: RetroArch",
@@ -245,7 +245,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Delete Rules (Clean-Up)",
-                    "Pick the Delete action to remove matching files. On phone storage they go to Sorted's trash for 30 days (if Use trash is on); elsewhere they're deleted for good. Examples: Extensions 'zip' + Delete = all zip files; any match + 'older than 30 Days' + Delete = files older than 30 days. Delete rules only ever remove files, never folders. Age uses the last-modified time, so age rules act on Scheduled or Manual runs. Always try Dry Run first.",
+                    "Pick the Delete action to remove matching files. On phone storage they go to Sorted's trash for 30 days (if Use trash is on). Google Drive and OneDrive use their own trash; elsewhere they're deleted for good. Examples: Extensions 'zip' + Delete = all zip files; any match + 'older than 30 Days' + Delete = files older than 30 days. Delete rules only ever remove files, never folders. Age uses the last-modified time, so age rules act on Scheduled or Manual runs. Always try Dry Run first.",
                 ),
                 ManualEntry(
                     "Delete All Files, Keep The Folders",

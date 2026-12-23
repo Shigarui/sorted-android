@@ -17,6 +17,13 @@ import org.junit.Test
 class CloudPathsTest {
 
     @Test
+    fun onlyServicesWithARecoverableDeleteNameTheirTrash() {
+        assertEquals("Google Drive's trash", RemoteProtocol.GDRIVE.trashName)
+        assertEquals("OneDrive's recycle bin", RemoteProtocol.ONEDRIVE.trashName)
+        (RemoteProtocol.entries - RemoteProtocol.GDRIVE - RemoteProtocol.ONEDRIVE).forEach { assertNull(it.label, it.trashName) }
+    }
+
+    @Test
     fun pkceChallengeMatchesRfc7636Example() {
         assertEquals(
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",

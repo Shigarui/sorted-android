@@ -14,6 +14,14 @@ enum class RemoteProtocol(val label: String, val defaultPort: Int, val hint: Str
     /** Signs in through the provider's OAuth instead of a server address and password. */
     val isCloud: Boolean get() = this == GDRIVE || this == DROPBOX || this == ONEDRIVE
 
+    /** Where this service keeps items Sorted deletes, or null when Sorted can't promise they're recoverable. */
+    val trashName: String?
+        get() = when (this) {
+            GDRIVE -> "Google Drive's trash"
+            ONEDRIVE -> "OneDrive's recycle bin"
+            else -> null
+        }
+
     companion object {
         fun parse(raw: String): RemoteProtocol =
             entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: SFTP

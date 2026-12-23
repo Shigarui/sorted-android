@@ -315,7 +315,7 @@ private fun TrashStep() {
             Switch(checked = driveTrash, enabled = useTrash, onCheckedChange = { driveTrash = it; App.prefs.useDriveTrash = it })
         }
     }
-    Small("NAS, cloud and picked (SAF) folders always delete for good. Change this later in Settings → Search index & Trash.")
+    Small("Google Drive and OneDrive use their own trash. NAS, other connections and picked (SAF) folders delete for good. Change this later in Settings → Search index & Trash.")
 }
 
 /** Where RetroArch keeps saves, states and screenshots on this phone (normal storage first). */

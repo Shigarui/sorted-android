@@ -143,6 +143,7 @@ import com.shigarui.sorted.storage.FilePaths
 import com.shigarui.sorted.storage.FolderSizeIndex
 import com.shigarui.sorted.storage.FolderSizeInfo
 import com.shigarui.sorted.storage.LocalStorage
+import com.shigarui.sorted.storage.RemotePaths
 import com.shigarui.sorted.storage.SafAndroidOverrides
 import com.shigarui.sorted.storage.ShizukuAccessException
 import com.shigarui.sorted.storage.ShizukuBridge
@@ -1547,6 +1548,8 @@ fun FilesScreen(
 
     deleteTargets?.let { (pane, files) ->
         val willTrash = pane.storage == StorageType.LOCAL && files.all { App.storage.canTrash(it.path) }
+        val cloudTrash = if (pane.storage == StorageType.REMOTE)
+            files.firstOrNull()?.let { App.connections.get(RemotePaths.split(it.path).first)?.protocol?.trashName } else null
         val lowSpaceWarn by produceState<com.shigarui.sorted.storage.DriveTrashWarning?>(null, pane.storage, files) {
             value = if (willTrash) withContext(Dispatchers.IO) { App.storage.lowSpaceDriveWarning(files.map { it.path }) } else null
         }
@@ -1565,7 +1568,14 @@ fun FilesScreen(
                 App.folderIndex.invalidate(pane.storage, pane.path)
                 pane.selectedPaths = emptySet()
                 pane.refresh()
-                toast(ctx, if (trashed == ok && ok > 0) "Moved $ok item(s) to the trash" else "Deleted $ok item(s)")
+                toast(
+                    ctx,
+                    when {
+                        ok > 0 && cloudTrash != null -> "Moved $ok item(s) to $cloudTrash"
+                        ok > 0 && trashed == ok -> "Moved $ok item(s) to the trash"
+                        else -> "Deleted $ok item(s)"
+                    },
+                )
             }
         }
         val title = if (files.size == 1) "Delete ${files.first().name}?" else "Delete ${files.size} items?"
@@ -1599,9 +1609,11 @@ fun FilesScreen(
         } else {
             ConfirmDialog(
                 title = title,
-                body = if (willTrash)
-                    "The selected item(s) go to Sorted's trash (Settings → Open trash) for 30 days."
-                else "This permanently removes the selected item(s) from ${pane.storage.label}.",
+                body = when {
+                    willTrash -> "The selected item(s) go to Sorted's trash (Settings → Open trash) for 30 days."
+                    cloudTrash != null -> "The selected item(s) go to $cloudTrash. You can restore them there."
+                    else -> "This permanently removes the selected item(s) from ${pane.storage.label}."
+                },
                 onDismiss = { deleteTargets = null },
                 onConfirm = { runDelete(permanent = false) },
             )
