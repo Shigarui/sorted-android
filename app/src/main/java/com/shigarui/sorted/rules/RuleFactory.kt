@@ -10,13 +10,13 @@ import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FilePaths
 
 /**
- * Creates pre-filled auto-sort rules from a long-pressed sample file ("If That, Then This")
+ * Creates pre-filled auto-sort rules from a sample file ("If That, Then This")
  * or blank rules scoped to a folder.
  */
 object RuleFactory {
 
     /**
-     * Long-press on a file -> pre-populate an "If this file type lands in this folder, move it to dest" rule.
+     * A file's menu -> pre-populate an "If this file type lands in this folder, move it to dest" rule.
      */
     fun fromSampleFile(
         sample: FileEntry,

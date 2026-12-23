@@ -162,6 +162,14 @@ internal object AppUpdates {
             try {
                 ticket.checkpoint()
                 call.execute().use { response ->
+                    if (response.code == 404 && hops == 0) {
+                        val tracked = okhttp3.Call.Factory { r -> client.newCall(r).also { ticket.networkCall = it } }
+                        url = try {
+                            kotlinx.coroutines.runBlocking { AppFeeds.privateLink(tracked, WatchImport.source(job.repo), asset.assetId) }
+                        } catch (e: AppFeeds.CheckError) { throw Refused(e.reason) } ?: throw Refused("Download returned HTTP 404")
+                        hops++
+                        return@use
+                    }
                     if (response.isRedirect) {
                         url = checkNotNull(url.resolve(checkNotNull(response.header("Location"))))
                         hops++

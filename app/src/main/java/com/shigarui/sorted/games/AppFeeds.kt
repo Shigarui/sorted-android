@@ -164,7 +164,7 @@ internal object AppFeeds {
                     }
                     304 -> cached?.copy(time = now()) ?: throw CheckError("Missing cached release")
                     403, 429 -> throw gate?.limited() ?: CheckError(rateMessage(response.header("X-RateLimit-Reset")?.toLongOrNull()), true)
-                    404 -> throw CheckError("Repository or release unavailable")
+                    404 -> throw CheckError("Repository or release unavailable. A private one needs a GitHub key that can read it.")
                     in 300..399 -> throw CheckError("Repository moved. Review its address.")
                     else -> throw CheckError("GitHub returned HTTP " + response.code)
                 }
@@ -181,6 +181,20 @@ internal object AppFeeds {
         require(repo(id) == id)
         if (ReleaseSources.normalize(id) != null) return ReleaseSources.latest(id, channel, accept)
         return github(id, channel, http, reserve, fresh, accept)
+    }
+
+    /**
+     * A private project's normal download link answers 404. With a key, the API gives a short-lived link instead.
+     * That link works on its own, so the key still goes only to api.github.com. [client] must not follow redirects.
+     */
+    internal suspend fun privateLink(client: okhttp3.Call.Factory, id: String, assetId: Long): okhttp3.HttpUrl? {
+        val gate = gate?.takeIf { it.signedIn } ?: return null
+        if (assetId <= 0 || ReleaseSources.normalize(id) != null) return null
+        val request = Request.Builder().url("https://api.github.com/repos/$id/releases/assets/$assetId")
+            .header("Accept", "application/octet-stream").header("User-Agent", ReleaseSources.UA).build()
+        return gate.send(client, request).use { r ->
+            if (r.isRedirect) r.header("Location")?.let { request.url.resolve(it) }?.takeIf { UpdatePolicy.allowed(it, id, false) } else null
+        }
     }
 
     /** Projects with very long file lists pass the 1 MiB page limit. Those are read five releases at a time. */

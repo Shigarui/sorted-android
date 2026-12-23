@@ -121,7 +121,7 @@ fun RulesScreen() {
                 EmptyState(
                     icon = Icons.Filled.AutoFixHigh,
                     title = "No auto-sort rules yet",
-                    body = "Long-press a file in Files to build a rule, or " +
+                    body = "Tap ⋮ on a file in Files to build a rule, or " +
                         if (collapsed) "expand the header to add a new rule." else "tap New Rule above.",
                 )
             } else {

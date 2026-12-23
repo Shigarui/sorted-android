@@ -1,6 +1,7 @@
 package com.shigarui.sorted.storage
 
 import com.android.apksig.internal.apk.AndroidBinXmlParser
+import com.shigarui.sorted.games.AppFeeds
 import com.shigarui.sorted.games.ReleaseSources
 import com.shigarui.sorted.games.UpdatePolicy
 import kotlinx.coroutines.CancellationException
@@ -21,7 +22,7 @@ internal object RemoteApkManifest {
     private fun ByteArray.u16(p: Int) = (this[p].toInt() and 255) or ((this[p+1].toInt() and 255) shl 8)
     private fun ByteArray.u32(p: Int) = u16(p).toLong() or (u16(p+2).toLong() shl 16)
 
-    suspend fun read(url: String, source: String, http: Call.Factory = client): Hint? = try {
+    suspend fun read(url: String, source: String, http: Call.Factory = client, assetId: Long = 0): Hint? = try {
         var endpoint = url.toHttpUrl()
         var total = 0L
         var hops = 0
@@ -33,7 +34,10 @@ internal object RemoteApkManifest {
                 val req = Request.Builder().url(endpoint).header("Range","bytes=$at-$end")
                     .header("Accept-Encoding","identity").header("User-Agent",ReleaseSources.UA).build()
                 http.newCall(req).executeCancellable().use { r ->
-                    if (r.isRedirect) {
+                    if (r.code == 404 && hops == 0) {
+                        hops++
+                        endpoint = requireNotNull(AppFeeds.privateLink(http, source, assetId))
+                    } else if (r.isRedirect) {
                         hops++
                         endpoint = requireNotNull(endpoint.resolve(requireNotNull(r.header("Location"))))
                     } else {

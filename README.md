@@ -99,7 +99,7 @@ If you installed a development build signed with a different certificate, export
 ### 2. Auto-Sort Rules ("If That, Then This")
 - **Source and destination pickers** — Browse folders from the rule editor, including connected Google Drive folders, without typing paths.
 - **Auto-extract downloads** — Give each matching archive its own local folder. Skip existing folders or choose overwrite. Optionally remove the source archive and its RAR volumes after successful extraction. Both ends must be local.
-- **1-Tap Quick Rules:** Long-press any file to pre-fill a rule with its extension, source folder, and the other pane as destination.
+- **1-Tap Quick Rules:** Tap ⋮ on any file to pre-fill a rule with its extension, source folder, and the other pane as destination.
 - **Offline Plain-Words Rule Builder:** Type plain English at the top of the rule editor (e.g. *"delete all files but leave folders and subfolders"*, *"move pdfs older than 30 days to Documents"*, *"extract zips and delete the archive"*) — parsed 100% on-device with zero external AI calls.
 - **Flexible Matching & Actions:** Match by extensions, file categories, name glob, regex (with live syntax check + filename tester + path matching via `/`), size range, and file age. Actions include **Move**, **Copy**, **Delete** (files only, with drive-root safety guards), **Extract** (with optional delete-after-extract + multi-part `.partN.rar` cleanup), and **Sort games**.
 - **Per-Folder ON/OFF Toggles:** Pause or resume rules for any folder directly from its header or the Rules screen.

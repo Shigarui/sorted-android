@@ -125,4 +125,18 @@ class ControllerTest {
             Controller.onOtherTab = null
         }
     }
+
+    @Test fun longPressMarksFromTheLastMarkedFile() {
+        val list = listOf("a", "b", "c", "d", "e", "f")
+        fun mark(marked: Set<String>, anchor: String?, target: String, paths: List<String> = list) =
+            CursorMath.markThrough(paths, marked, anchor, target).sorted().joinToString("")
+        assertEquals("c", mark(emptySet(), null, "c"))
+        assertEquals("c", mark(emptySet(), "a", "c")) // marks were cleared: an old anchor must not come back
+        assertEquals("bcde", mark(setOf("b"), "b", "e"))
+        assertEquals("bcde", mark(setOf("e"), "e", "b"))
+        assertEquals("abdef", mark(setOf("a", "b", "d"), "d", "f")) // earlier marks stay, gaps stay
+        assertEquals("def", mark(setOf("a", "d").minus("a"), "a", "f")) // anchor unmarked: nearest marked file
+        assertEquals("ace", mark(setOf("e"), "e", "c", listOf("e", "a", "c", "b", "d", "f"))) // follows the file after a re-sort
+        assertEquals("a", mark(setOf("a"), "a", "gone"))
+    }
 }

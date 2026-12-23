@@ -142,7 +142,7 @@ internal object WatchChecks {
                 p.getString("manifestKey:$id",null), p.contains("manifestPkg:$id"),
                 p.getLong("manifestRetry:$id",0), System.currentTimeMillis())
             val hint = if (asset == null || cached) null else kotlinx.coroutines.withTimeoutOrNull(20000L) {
-                RemoteApkManifest.read(asset.url, WatchImport.source(id))
+                RemoteApkManifest.read(asset.url, WatchImport.source(id), assetId = asset.assetId)
             }
             lock.withLock {
                 ensureActive()

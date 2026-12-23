@@ -228,6 +228,18 @@ object CursorMath {
         return fallback.coerceIn(0, paths.size - 1)
     }
 
+    /**
+     * [marked] plus every file from [anchor] to [target]. If the anchor is gone or no longer marked, the range starts
+     * at the nearest marked file. With nothing marked only [target] is.
+     */
+    fun markThrough(paths: List<String>, marked: Set<String>, anchor: String?, target: String): Set<String> {
+        val to = paths.indexOf(target)
+        if (to < 0) return marked
+        val from = paths.indexOf(anchor).takeIf { it >= 0 && anchor in marked }
+            ?: paths.indices.filter { paths[it] in marked }.minByOrNull { kotlin.math.abs(it - to) } ?: to
+        return marked + paths.subList(minOf(from, to), maxOf(from, to) + 1)
+    }
+
     /** List keys that stay with their file when rows move: the path, plus "#2", "#3"… if a path is listed twice. */
     fun stableKeys(paths: List<String>): List<String> {
         val seen = HashMap<String, Int>()

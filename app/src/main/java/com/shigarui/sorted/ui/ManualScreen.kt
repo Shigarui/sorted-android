@@ -200,7 +200,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Multi-Select, Clipboard & Actions",
-                    "Tap any file/folder icon to start multi-select. Tap the Select All button in the selection bar (or Sort menu → 'Select all in this pane') to pick everything in the folder; tap it again to clear. Use Cut or Copy, navigate anywhere (Local, Android/data, SAF, NAS, or Cloud), and tap Paste Here. To unpack several archives at once, mark them and tap the \"N selected\" label (or press Y): Extract archives here or Extract archives to the other pane puts each archive in its own folder named after it; existing files are kept. Long-press any item for Rename, Zip/Unzip, Properties, Share, Install APK, or Create Auto-Sort Rule.",
+                    "Long-press a file, or tap its icon, to start multi-select. Then long-press another file to mark everything between the two. Tap a file to mark or unmark just that one. Tap the Select All button in the selection bar (or Sort menu → 'Select all in this pane') to pick everything in the folder; tap it again to clear. Use Cut or Copy, navigate anywhere (Local, Android/data, SAF, NAS, or Cloud), and tap Paste Here. To unpack several archives at once, mark them and tap the \"N selected\" label (or press Y): Extract archives here or Extract archives to the other pane puts each archive in its own folder named after it; existing files are kept. Tap ⋮ on any item for Rename, Zip/Unzip, Properties, Share, Install APK, or Create Auto-Sort Rule.",
                 ),
                 ManualEntry(
                     "Sort Per Folder",
@@ -229,7 +229,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "Quick Rule Creation",
-                    "Open your destination folder in the other pane, then long-press any file and tap 'Create Auto-Sort Rule from this file'. Sorted pre-fills the file extension, source folder, and destination pane.",
+                    "Open your destination folder in the other pane, then tap ⋮ on any file and choose 'Create Auto-Sort Rule from this file'. Sorted pre-fills the file extension, source folder, and destination pane.",
                 ),
                 ManualEntry(
                     "Choose a source or destination folder",
@@ -427,7 +427,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Disc tools · CHD, ISO and BIN/CUE",
-                    "Open the folder containing your disc in Files. Choose + → Game tools → Disc tools · CHD, then select an ISO, CUE or CHD in that folder. You can also highlight the image in Files and press Y (Actions) or long-press → Disc tools. Open the CUE for a CD with BIN tracks. For an ISO choose DVD / PSP or single-track Mode 1/2048 CD. Sorted writes a compressed v5 CHD beside the original and reads it back before publishing. Open a CHD to verify or extract a DVD ISO or a folder of CD tracks with a new CUE. Existing names are never replaced. Use the transfer banner to cancel. Supports zlib, lzma, cdzl and cdlz, up to 10 GiB. FLAC, Zstandard, Huffman, parent images, GD-ROM and advanced cue layouts are unsupported. Keep enough free space for the uncompressed disc.",
+                    "Open the folder containing your disc in Files. Choose + → Game tools → Disc tools · CHD, then select an ISO, CUE or CHD in that folder. You can also highlight the image in Files and press Y (Actions) or tap ⋮ → Disc tools. Open the CUE for a CD with BIN tracks. For an ISO choose DVD / PSP or single-track Mode 1/2048 CD. Sorted writes a compressed v5 CHD beside the original and reads it back before publishing. Open a CHD to verify or extract a DVD ISO or a folder of CD tracks with a new CUE. Existing names are never replaced. Use the transfer banner to cancel. Supports zlib, lzma, cdzl and cdlz, up to 10 GiB. FLAC, Zstandard, Huffman, parent images, GD-ROM and advanced cue layouts are unsupported. Keep enough free space for the uncompressed disc.",
                 ),
                 ManualEntry(
                     "CHD compression · Fast, High and Maximum",
@@ -506,7 +506,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Optional GitHub key for more checks",
-                    "Most people do not need a key. Sorted works without signing in, and GitHub allows 60 requests an hour that way. If you track many apps or share an internet address with other people, a key from your own GitHub account raises the limit to 5,000.\n\n1. Open Updates → Manage watches → GitHub key, then choose Create a key on GitHub.\n2. Make a fine-grained token. Keep Public repositories and add no permissions. Pick an expiry date you are comfortable with.\n3. Paste it into Sorted and choose Save and test. Testing does not use your limit.\n\nSorted encrypts the key on this device and sends it only to api.github.com. It is not part of settings backups or list sync, and it is hidden in shared logs, so enter it again on a new device. If the key expires or is rejected, Sorted goes back to public access and tells you. Forget key removes it from this device. Delete it on GitHub as well to cancel it completely.",
+                    "Most people do not need a key. Sorted works without signing in, and GitHub allows 60 requests an hour that way. If you track many apps or share an internet address with other people, a key from your own GitHub account raises the limit to 5,000.\n\n1. Open Updates → Manage watches → GitHub key, then choose Create a key on GitHub.\n2. Make a fine-grained token. Keep Public repositories and add no permissions. Pick an expiry date you are comfortable with.\n3. Paste it into Sorted and choose Save and test. Testing does not use your limit.\n\nPrivate projects: to track your own private repositories, choose Only select repositories in step 2, pick them, and under Repository permissions set Contents to Read-only. Then add each one in Manage watches as owner/name. It needs a release with an APK attached. The names of watched projects are part of settings backups and list sync.\n\nSorted encrypts the key on this device and sends it only to api.github.com. It is not part of settings backups or list sync, and it is hidden in shared logs, so enter it again on a new device. If the key expires or is rejected, Sorted goes back to public access and tells you. Forget key removes it from this device. Delete it on GitHub as well to cancel it completely.",
                 ),
                 ManualEntry(
                     "Background checks, notifications and minimum release age",

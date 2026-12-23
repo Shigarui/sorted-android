@@ -128,6 +128,8 @@ fun SelectionActionsDialog(
     archiveCount: Int = 0, onExtractHere: (() -> Unit)? = null, onExtractToOther: (() -> Unit)? = null,
     onCopy: () -> Unit, onMove: () -> Unit, onCut: () -> Unit, onZip: () -> Unit, onDelete: () -> Unit,
     onToggleAll: () -> Unit, onClear: () -> Unit, onDismiss: () -> Unit,
+    /** With one file marked: its own menu, which has more than fits here. */
+    onActions: (() -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
     AlertDialog(
@@ -145,6 +147,7 @@ fun SelectionActionsDialog(
                 if (onExtractHere != null) MenuRow("Extract $archives here", onClick = onExtractHere)
                 if (onExtractToOther != null) MenuRow("Extract $archives to pane $otherPaneNumber", onClick = onExtractToOther)
                 MenuRow("Delete…", onClick = onDelete)
+                if (onActions != null) MenuRow("More actions for this item…", onClick = onActions)
                 MenuRow(if (allSelected) "Select none" else "Select all", onClick = onToggleAll)
                 MenuRow("Clear marks", onClick = onClear)
             }

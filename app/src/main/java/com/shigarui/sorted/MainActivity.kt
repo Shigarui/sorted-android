@@ -360,7 +360,9 @@ class MainActivity : ComponentActivity() {
             showManual = false
         }
         BackHandler(enabled = !drawerState.isOpen && !showManual && tab == MainTab.FILES) {
-            if (!activePane.navigateUp()) {
+            if (activePane.selectedPaths.isNotEmpty()) {
+                activePane.selectedPaths = emptySet()
+            } else if (!activePane.navigateUp()) {
                 finish()
             }
         }
