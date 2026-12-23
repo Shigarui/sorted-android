@@ -85,7 +85,7 @@ fun TrashDialog(onDismiss: () -> Unit) {
                 Text(
                     "Deleted items from phone storage, SD cards and USB drives stay here for ${Trash.KEEP_DAYS} days, then go for good. " +
                         "Items from a drive live on that drive and show up here while it's plugged in. " +
-                        "/Android/data, NAS and connections delete straight away.",
+                        "Google Drive and OneDrive use their own trash. /Android/data, NAS and other connections delete straight away.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Pal.Silver,
                 )
