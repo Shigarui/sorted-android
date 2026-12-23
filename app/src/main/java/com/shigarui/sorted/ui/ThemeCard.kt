@@ -4,29 +4,28 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -42,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.App
 
@@ -86,19 +86,12 @@ fun ThemeCard() {
         }
         Spacer(Modifier.height(10.dp))
         Text("Presets", style = MaterialTheme.typography.labelMedium)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeStore.presets.forEach { p ->
-                AssistChip(
-                    onClick = { ThemeStore.apply(p) },
-                    label = { Text(p.name) },
-                    leadingIcon = {
-                        val a = Color(p.colors[Slot.ACCENT_START] ?: Slot.ACCENT_START.default)
-                        val b = Color(p.colors[Slot.BG_END] ?: Slot.BG_END.default)
-                        Box(Modifier.size(16.dp).clip(CircleShape).background(Brush.linearGradient(listOf(a, b))))
-                    },
-                )
-            }
-        }
+        Spacer(Modifier.height(8.dp))
+        val presets = ThemeStore.presets
+        val inUse = presets.indexOfFirst(ThemeStore::isApplied)
+        CardCarousel(presets.size, 210.dp, 150.dp, Pal.Text, onChoose = { i ->
+            if (i != inUse) { before = ThemeStore.snapshot(); ThemeStore.apply(presets[i]) }
+        }, initial = inUse) { i, lit -> PresetCard(presets[i], i == inUse, lit) }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             AccentButton("Randomize", icon = Icons.Filled.Casino) {
@@ -137,5 +130,41 @@ fun ThemeCard() {
 
     editing?.let { s ->
         ColorPickerDialog(s.label, ThemeStore[s], Color(s.default), onDismiss = { editing = null }) { ThemeStore.set(s, it); editing = null }
+    }
+}
+
+/** A small picture of the app in one preset's own colors, whatever theme is on now. */
+@Composable
+private fun PresetCard(p: ThemePreset, inUse: Boolean, lit: Boolean) {
+    fun c(s: Slot) = Color(p.colors[s] ?: s.default)
+    val shape = RoundedCornerShape(18.dp)
+    // The backdrop is opaque, so see-through card and bar colors are laid over it as they are in the app.
+    val card = Brush.linearGradient(listOf(c(Slot.CARD_START), c(Slot.CARD_END)))
+    Column(
+        Modifier.fillMaxSize().clip(shape)
+            .background(Brush.linearGradient(listOf(c(Slot.BG_START), c(Slot.BG_END), c(Slot.BG_END))))
+            .border(if (lit) 3.dp else 1.dp, if (lit) Pal.Gold else c(Slot.TEXT2).copy(alpha = 0.35f), shape),
+    ) {
+        Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, Modifier.weight(1f), color = c(Slot.TEXT), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (inUse) Icon(Icons.Filled.CheckCircle, "In use", tint = c(Slot.HIGHLIGHT), modifier = Modifier.size(18.dp))
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(card).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(c(Slot.TILE_START), c(Slot.TILE_END)))))
+                Column(Modifier.weight(1f).padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.width(80.dp).height(5.dp).clip(CircleShape).background(c(Slot.HIGHLIGHT)))
+                    Box(Modifier.width(56.dp).height(4.dp).clip(CircleShape).background(c(Slot.TEXT2)))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(72.dp).height(16.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(c(Slot.ACCENT_START), c(Slot.ACCENT_END)))))
+                Box(Modifier.width(30.dp).height(16.dp).clip(CircleShape).background(c(Slot.INTERACTIVE)))
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(c(Slot.NAV_BAR)).padding(6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Box(Modifier.width(30.dp).height(10.dp).clip(CircleShape).background(c(Slot.NAV_INDICATOR)))
+            repeat(2) { Box(Modifier.width(30.dp).height(10.dp)) }
+        }
     }
 }

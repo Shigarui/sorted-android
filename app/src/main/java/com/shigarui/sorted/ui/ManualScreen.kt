@@ -407,7 +407,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "Opening Game Tools",
-                    "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Library tools work on that folder. For emulator updates and GitHub imports, see chapter 8A. Use these tools only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.",
+                    "In any folder on the phone, an SD card or a USB drive, press Select or R2 and choose Game Tools, or tap + → Game tools…. Library tools work on that folder. For emulator updates and GitHub imports, see chapter 8A. Use these tools only with games you own. Settings → Games holds your preferred regions, RetroArch folder and RetroAchievements login.\n\nThe tools are shown as cards. Swipe, or press left and right on a controller, then tap the front card or press A to open it. The button at the top right switches to a plain list, and Sorted remembers your choice.",
                 ),
                 ManualEntry(
                     "RetroArch Folder (Saves, States, Screenshots)",
@@ -547,7 +547,7 @@ object ManualContent {
             entries = listOf(
                 ManualEntry(
                     "15-Slot ThemeStore",
-                    "Customize presets, individual surface/accent/text colors via the HSV picker, and frosted glass cards under Settings → Appearance.",
+                    "Under Settings → Theme, swipe through the presets (left and right on a controller). Each card is drawn in its own colors; tap the front one or press A to use it, and Undo brings back what you had. You can also edit individual surface/accent/text colors with the HSV picker and turn frosted glass on or off.",
                 ),
                 ManualEntry(
                     "Randomize Theme",

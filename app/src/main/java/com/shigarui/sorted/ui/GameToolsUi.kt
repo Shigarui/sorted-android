@@ -8,7 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Badge
@@ -31,7 +35,9 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.heightIn
 import kotlinx.coroutines.ensureActive
@@ -60,7 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,16 +102,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class GameTool(val title: String, val blurb: String, val icon: ImageVector) {
-    RENAME("Rename to official names", "No-Intro names for cartridges, Redump for discs (cue, ISO or CHD), matched by fingerprint. Saves, states and playlists follow.", Icons.Filled.Badge),
-    SORT("Sort into console folders", "Make a rule that files games into snes/, psx/, gba/… folders.", Icons.AutoMirrored.Filled.DriveFileMove),
-    DUPES("Duplicates & one version per game", "Find copies, and keep one version of each game by your regions.", Icons.Filled.ContentCopy),
-    DISC("Disc tools · CHD", "Convert ISO or BIN/CUE to CHD, or verify and extract a CHD.", Icons.Filled.Album),
-    COMPRESS("Compress all", "One verified ZIP or 7z per cartridge. Disc images are skipped.", Icons.Filled.Archive),
-    FIXUPS("ROM fix-ups & header checks", "N64 → .z64, .smd → .md, copier headers, DS trim, header checksums.", Icons.Filled.Build),
-    RA("RetroAchievements check", "Does your version of each game have achievements?", Icons.Filled.EmojiEvents),
-    UPDATES("App Updates", "Track emulators and public app releases.", Icons.Filled.Build),
-    REPORT("Collection report", "A searchable page of the games in this folder's console folders.", Icons.Filled.TableChart),
+private enum class GameTool(val title: String, val blurb: String, val icon: ImageVector, val tint: Color) {
+    RENAME("Rename to official names", "No-Intro names for cartridges, Redump for discs (cue, ISO or CHD), matched by fingerprint. Saves, states and playlists follow.", Icons.Filled.Badge, Color(0xFFE5B567)),
+    SORT("Sort into console folders", "Make a rule that files games into snes/, psx/, gba/… folders.", Icons.AutoMirrored.Filled.DriveFileMove, Color(0xFF6FB3E8)),
+    DUPES("Duplicates & one version per game", "Find copies, and keep one version of each game by your regions.", Icons.Filled.ContentCopy, Color(0xFFB79AF0)),
+    DISC("Disc tools · CHD", "Convert ISO or BIN/CUE to CHD, or verify and extract a CHD.", Icons.Filled.Album, Color(0xFF7EC4B4)),
+    COMPRESS("Compress all", "One verified ZIP or 7z per cartridge. Disc images are skipped.", Icons.Filled.Archive, Color(0xFFE8915B)),
+    FIXUPS("ROM fix-ups & header checks", "N64 → .z64, .smd → .md, copier headers, DS trim, header checksums.", Icons.Filled.Build, Color(0xFFA9C46C)),
+    RA("RetroAchievements check", "Does your version of each game have achievements?", Icons.Filled.EmojiEvents, Color(0xFFF2CF4A)),
+    UPDATES("App Updates", "Track emulators and public app releases.", Icons.Filled.SystemUpdate, Color(0xFF5FC9D8)),
+    REPORT("Collection report", "A searchable page of the games in this folder's console folders.", Icons.Filled.TableChart, Color(0xFFF08FA8)),
 }
 
 /** Game tools for one folder on phone storage, an SD card or a USB drive (opened from the + menu). */
@@ -113,6 +121,7 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
     var tool by remember { mutableStateOf<GameTool?>(null) }
     var lastTool by remember { mutableStateOf(GameTool.entries.first()) }
     val focus = remember { FocusRequester() }
+    var asList by remember { mutableStateOf(App.prefs.gameToolsList) }
     Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
         Column(
@@ -128,6 +137,9 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
                     Text(tool?.title ?: "Game tools", style = MaterialTheme.typography.titleLarge)
                     Text(if (tool == GameTool.UPDATES) "Emulators · GitHub · GitLab · Codeberg" else folder, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (tool == null) IconButton(onClick = { asList = !asList; App.prefs.gameToolsList = asList }) {
+                    Icon(if (asList) Icons.Filled.ViewCarousel else Icons.AutoMirrored.Filled.ViewList, if (asList) "Show as cards" else "Show as a list", tint = Pal.Silver)
+                }
                 BarToggle(collapsed, "game tools header") { collapsed = !collapsed }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
             }
@@ -136,7 +148,8 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
             when (tool) {
                 null -> {
                     FocusOnOpen(focus)
-                    ToolList(lastTool, focus) { lastTool = it; tool = it }
+                    if (asList) ToolList(lastTool, focus) { lastTool = it; tool = it }
+                    else ToolCards(lastTool, focus) { lastTool = it; tool = it }
                 }
                 GameTool.UPDATES -> AppUpdatesTool()
                 GameTool.RENAME -> RenameTool(dir)
@@ -808,6 +821,50 @@ fun GamesSettingsCard() {
     }
 }
 
+private const val GAMES_NOTE = "Use these only with games you own. Name lists come from libretro-database on GitHub and are downloaded per console the first time they're needed."
+
+@Composable
+private fun ToolCards(initial: GameTool, focus: FocusRequester, choose: (GameTool) -> Unit) {
+    val tools = GameTool.entries
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Handhelds held sideways have little height: put the icon beside the text there.
+        val wide = maxHeight < 340.dp
+        val cardWidth = if (wide) minOf(maxWidth * 0.7f, 440.dp) else minOf(maxWidth * 0.72f, 320.dp)
+        val cardHeight = (maxHeight - 72.dp).coerceIn(96.dp, if (wide) 200.dp else 360.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            CardCarousel(tools.size, cardWidth, cardHeight, Pal.Text, { choose(tools[it]) }, initial = initial.ordinal, focus = focus) { i, lit ->
+                ToolCard(tools[i], wide, lit)
+            }
+            Text(GAMES_NOTE, style = MaterialTheme.typography.labelSmall, color = Pal.Dim, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+@Composable
+private fun ToolCard(tool: GameTool, wide: Boolean, lit: Boolean) {
+    val shape = RoundedCornerShape(22.dp)
+    val fill = Brush.verticalGradient(listOf(tool.tint.copy(alpha = 0.30f).compositeOver(Pal.Sheet), tool.tint.copy(alpha = 0.08f).compositeOver(Pal.Sheet)))
+    val frame = Modifier.fillMaxSize().clip(shape).background(fill)
+        .border(if (lit) 3.dp else 1.dp, if (lit) Pal.Gold else tool.tint.copy(alpha = 0.45f), shape).padding(if (wide) 14.dp else 20.dp)
+    val badge: @Composable () -> Unit = {
+        Box(Modifier.size(if (wide) 64.dp else 88.dp).clip(RoundedCornerShape(if (wide) 18.dp else 24.dp)).background(tool.tint.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            Icon(tool.icon, null, tint = tool.tint, modifier = Modifier.size(if (wide) 36.dp else 50.dp))
+        }
+    }
+    val words: @Composable () -> Unit = {
+        Text(tool.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(tool.blurb, style = MaterialTheme.typography.bodySmall, color = Pal.Silver, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+    }
+    if (wide) Row(frame, verticalAlignment = Alignment.CenterVertically) {
+        badge()
+        Column(Modifier.padding(start = 14.dp)) { words() }
+    } else Column(frame) {
+        badge()
+        Spacer(Modifier.weight(1f))
+        words()
+    }
+}
+
 @Composable
 private fun ToolList(initial: GameTool, focus: FocusRequester, choose: (GameTool) -> Unit) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initial.ordinal)
@@ -830,7 +887,7 @@ private fun ToolList(initial: GameTool, focus: FocusRequester, choose: (GameTool
         }
         item {
             Text(
-                "Use these only with games you own. Name lists come from libretro-database on GitHub and are downloaded per console the first time they're needed.",
+                GAMES_NOTE,
                 style = MaterialTheme.typography.labelSmall, color = Pal.Dim, modifier = Modifier.padding(top = 6.dp),
             )
         }

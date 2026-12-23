@@ -91,6 +91,9 @@ object ThemeStore {
         e.apply()
     }
 
+    /** True while every slot still has [p]'s color, so an edited or randomized theme matches no preset. */
+    fun isApplied(p: ThemePreset): Boolean = Slot.entries.all { this[it] == Color(p.colors[it] ?: it.default) }
+
     /** Every slot's current color as ARGB, for undoing a randomize. */
     fun snapshot(): Map<Slot, Long> = Slot.entries.associateWith { this[it].toArgb().toLong() and 0xFFFFFFFFL }
 

@@ -233,6 +233,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("frosted", true)
         set(v) = sp.edit().putBoolean("frosted", v).apply()
 
+    /** Game Tools as a plain list instead of cards. */
+    var gameToolsList: Boolean
+        get() = sp.getBoolean("game_tools_list", false)
+        set(v) = sp.edit().putBoolean("game_tools_list", v).apply()
+
     // --- Extra connections (SFTP / FTP / FTPS / WebDAV). JSON list; secrets inside are already Keystore-encrypted.
     var remoteConnectionsJson: String
         get() = sp.getString("remote_connections", "")!!
