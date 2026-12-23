@@ -5,9 +5,9 @@
 
 **Manage files, sync saves and track emulator releases from your Android handheld.** Browse a microSD card and a NAS side by side, convert a disc image to CHD or check for a new emulator build without reaching for a PC.
 
-**[Download Sorted 1.0.24 APK](https://github.com/Shigarui/sorted-android/releases/download/v1.0.24/Sorted-1.0.24.apk)** · Android 10+ · 25.7 MiB · [Release notes and SHA-256](https://github.com/Shigarui/sorted-android/releases/tag/v1.0.24)
+**[Download the latest Sorted APK](https://github.com/Shigarui/sorted-android/releases/latest)** · Android 10+ · [All release notes](https://github.com/Shigarui/sorted-android/releases)
 
-**New in 1.0.24** · Open **Manual → 8A. App Updates** for 16 searchable topics, including GitHub imports, retro gaming filters and APK verification.
+**Recently added** · An Updates tab with Update all, Power Rename in plain English, long-press range selection, card screens for Game Tools and themes, and Nintendo Switch file sorting. See **Manual** in the app for how each one works.
 
 [Quick start](#get-started) · [App Updates](#app-updates) · [Controller guide](docs/handheld-controls.md) · [Cloud setup](docs/cloud-setup.md) · [Feature list](#feature-rundown)
 
