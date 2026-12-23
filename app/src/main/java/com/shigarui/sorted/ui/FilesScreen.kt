@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -174,6 +175,7 @@ class PaneState(
     /** Search all of phone storage (from the file index) instead of the current folder. */
     var searchEverywhere by mutableStateOf(false)
     var selectedPaths by mutableStateOf<Set<String>>(emptySet())
+    var lastSelectedIndex by mutableIntStateOf(-1)
     var refreshNonce by mutableIntStateOf(0)
     /** The sort this pane's listing uses right now (its folder's own sort, or the default). */
     var sort by mutableStateOf(BrowserSort.NAME_ASC)
@@ -319,6 +321,7 @@ fun FilesScreen(
     var ruleDraft by remember { mutableStateOf<Pair<SortRuleEntity, PaneState>?>(null) }
     var renameTarget by remember { mutableStateOf<Pair<PaneState, FileEntry>?>(null) }
     var deleteTargets by remember { mutableStateOf<Pair<PaneState, List<FileEntry>>?>(null) }
+    var deleteProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     /** Files dragged from a source pane and dropped on the other one: ask Copy or Move. */
     var dropAsk by remember { mutableStateOf<Pair<PaneState, List<FileEntry>>?>(null) }
     var gameToolsFolder by remember { mutableStateOf<String?>(null) }
@@ -470,6 +473,22 @@ fun FilesScreen(
                 conflict = ConflictPolicy.RENAME,
             ),
         )
+    }
+
+    fun handleLongPress(pane: PaneState, entry: FileEntry) {
+        if (pane.selectedPaths.isNotEmpty()) {
+            val idx = pane.entries.indexOfFirst { it.path == entry.path }
+            if (idx >= 0 && pane.lastSelectedIndex in pane.entries.indices) {
+                val lo = minOf(idx, pane.lastSelectedIndex)
+                val hi = maxOf(idx, pane.lastSelectedIndex)
+                pane.selectedPaths = pane.selectedPaths + pane.entries.subList(lo, hi + 1).map { it.path }
+            } else {
+                pane.selectedPaths = pane.selectedPaths + entry.path
+            }
+            if (idx >= 0) pane.lastSelectedIndex = idx
+        } else {
+            contextEntry = pane to entry
+        }
     }
 
     // --- Handheld controls (Files level): panes, Places, tools, actions, quick access and B
@@ -1036,7 +1055,7 @@ fun FilesScreen(
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(0) },
-                            onLongPress = { entry -> contextEntry = leftPane to entry },
+                            onLongPress = { entry -> handleLongPress(leftPane, entry) },
                             onCopySelectedToOther = { files -> transferToOtherPane(leftPane, files, RuleAction.COPY) },
                             onMoveSelectedToOther = { files -> transferToOtherPane(leftPane, files, RuleAction.MOVE) },
                             onDeleteSelected = { files -> deleteTargets = leftPane to files },
@@ -1065,7 +1084,7 @@ fun FilesScreen(
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(1) },
-                            onLongPress = { entry -> contextEntry = rightPane to entry },
+                            onLongPress = { entry -> handleLongPress(rightPane, entry) },
                             onCopySelectedToOther = { files -> transferToOtherPane(rightPane, files, RuleAction.COPY) },
                             onMoveSelectedToOther = { files -> transferToOtherPane(rightPane, files, RuleAction.MOVE) },
                             onDeleteSelected = { files -> deleteTargets = rightPane to files },
@@ -1096,7 +1115,7 @@ fun FilesScreen(
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(0) },
-                            onLongPress = { entry -> contextEntry = leftPane to entry },
+                            onLongPress = { entry -> handleLongPress(leftPane, entry) },
                             onCopySelectedToOther = { files -> transferToOtherPane(leftPane, files, RuleAction.COPY) },
                             onMoveSelectedToOther = { files -> transferToOtherPane(leftPane, files, RuleAction.MOVE) },
                             onDeleteSelected = { files -> deleteTargets = leftPane to files },
@@ -1122,7 +1141,7 @@ fun FilesScreen(
                             rules = rules,
                             configMap = configMap,
                             onFocus = { onActivePaneChange(1) },
-                            onLongPress = { entry -> contextEntry = rightPane to entry },
+                            onLongPress = { entry -> handleLongPress(rightPane, entry) },
                             onCopySelectedToOther = { files -> transferToOtherPane(rightPane, files, RuleAction.COPY) },
                             onMoveSelectedToOther = { files -> transferToOtherPane(rightPane, files, RuleAction.MOVE) },
                             onDeleteSelected = { files -> deleteTargets = rightPane to files },
@@ -1156,7 +1175,7 @@ fun FilesScreen(
                             rules = rules,
                             configMap = configMap,
                             onFocus = { if (activePaneId != page) onActivePaneChange(page) },
-                            onLongPress = { entry -> contextEntry = pane to entry },
+                            onLongPress = { entry -> handleLongPress(pane, entry) },
                             onCopySelectedToOther = { files -> transferToOtherPane(pane, files, RuleAction.COPY) },
                             onMoveSelectedToOther = { files -> transferToOtherPane(pane, files, RuleAction.MOVE) },
                             onDeleteSelected = { files -> deleteTargets = pane to files },
@@ -1535,12 +1554,16 @@ fun FilesScreen(
         }
         fun runDelete(permanent: Boolean) {
             deleteTargets = null
+            val total = files.size
+            if (total > 1) deleteProgress = 0 to total
             scope.launch {
                 var ok = 0
                 var trashed = 0
-                for (f in files) {
+                for ((i, f) in files.withIndex()) {
                     runCatching { App.storage.delete(f, permanent = permanent) }.onSuccess { ok++; if (it != null) trashed++ }
+                    if (total > 1) deleteProgress = (i + 1) to total
                 }
+                deleteProgress = null
                 App.folderIndex.invalidate(pane.storage, pane.path)
                 pane.selectedPaths = emptySet()
                 pane.refresh()
@@ -1585,6 +1608,27 @@ fun FilesScreen(
                 onConfirm = { runDelete(permanent = false) },
             )
         }
+    }
+
+    deleteProgress?.let { (done, total) ->
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = Pal.Sheet,
+            title = { Text("Deleting…") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$done of $total", style = MaterialTheme.typography.bodyMedium, color = Pal.Silver)
+                    val progress by animateFloatAsState(done.toFloat() / total.coerceAtLeast(1), label = "del")
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                        color = Pal.Coral,
+                        trackColor = Pal.Coral.copy(alpha = 0.18f),
+                    )
+                }
+            },
+            confirmButton = {},
+        )
     }
 
     propsTarget?.let { entry ->
@@ -2101,7 +2145,9 @@ private fun FilePaneView(
                             }
                             Cmd.A -> pane.cursorEntry()?.let { activate(it, fromController = true) }
                             Cmd.X -> pane.cursorEntry()?.let { e ->
-                                pane.selectedPaths = if (e.path in pane.selectedPaths) pane.selectedPaths - e.path else pane.selectedPaths + e.path
+                                val wasSelected = e.path in pane.selectedPaths
+                                pane.selectedPaths = if (wasSelected) pane.selectedPaths - e.path else pane.selectedPaths + e.path
+                                if (!wasSelected) pane.lastSelectedIndex = pane.cursor
                             }
                             else -> {}
                         }
@@ -2129,7 +2175,10 @@ private fun FilePaneView(
                                     .then(if (atCursor) Modifier.border(2.dp, Pal.Gold, RoundedCornerShape(10.dp)) else Modifier)
                                     .background(if (selected) Pal.Rust.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.04f))
                                     .combinedClickable(
-                                        onClick = { activate(entry) },
+                                        onClick = {
+                                            if (pane.selectedPaths.isNotEmpty() && entry.path !in pane.selectedPaths) pane.lastSelectedIndex = idx
+                                            activate(entry)
+                                        },
                                         onLongClick = {
                                             onFocus()
                                             onLongPress(entry)
@@ -2148,6 +2197,7 @@ private fun FilePaneView(
                                         .clickable {
                                             onFocus()
                                             pane.selectedPaths = if (selected) pane.selectedPaths - entry.path else pane.selectedPaths + entry.path
+                                            if (!selected) pane.lastSelectedIndex = idx
                                         },
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -2188,6 +2238,7 @@ private fun FilePaneView(
                                         checked = selected,
                                         onCheckedChange = {
                                             pane.selectedPaths = if (selected) pane.selectedPaths - entry.path else pane.selectedPaths + entry.path
+                                            if (!selected) pane.lastSelectedIndex = idx
                                         },
                                     )
                                 } else {
