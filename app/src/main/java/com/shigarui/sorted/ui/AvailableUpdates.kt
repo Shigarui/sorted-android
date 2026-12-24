@@ -47,7 +47,8 @@ internal fun newerInstalledApp(comparison: Int?) = comparison != null && compari
 
 internal data class AvailableUpdate(
     val id: String, val label: String, val installed: String, val target: String,
-    val install: InstallChoice?, val error: String?, val pkg: String = "", val job: UpdateJob? = null
+    val install: InstallChoice?, val error: String?, val pkg: String = "", val job: UpdateJob? = null,
+    val notes: String = ""
 )
 
 /** What to install, and whether to skip the list because the person already pressed Install on that one app. */
@@ -57,6 +58,34 @@ internal class Installing(val choices: List<InstallChoice>, val now: Boolean)
 internal val updateRun = MutableStateFlow<Set<String>>(emptySet())
 
 internal fun updateTitle(id: String) = "App update · $id"
+
+internal enum class UpdateMark { UPDATE, UNCONFIRMED }
+
+/** [available]: a newer version Sorted may offer. Otherwise a changed release whose version can't be compared. */
+internal fun updateMark(available: Boolean, installed: Boolean, comparison: Int?, changed: Boolean, held: Boolean): UpdateMark? = when {
+    available -> UpdateMark.UPDATE
+    installed && comparison == null && changed && !held -> UpdateMark.UNCONFIRMED
+    else -> null
+}
+
+/** Solid pill for a confirmed update, outline for a new release Sorted can't confirm is newer. */
+@Composable
+internal fun UpdatePill(mark: UpdateMark) {
+    val solid = mark == UpdateMark.UPDATE
+    Surface(shape = CircleShape, color = if (solid) Pal.Mint else androidx.compose.ui.graphics.Color.Transparent,
+        border = if (solid) null else androidx.compose.foundation.BorderStroke(1.dp, Pal.Gold)) {
+        Text(if (solid) "↑ UPDATE AVAILABLE" else "NEW RELEASE", Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            color = if (solid) androidx.compose.ui.graphics.Color(0xFF0B1F1B) else Pal.Gold,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+internal fun WhatsNew(notes: String) {
+    val lines = remember(notes) { com.shigarui.sorted.games.ReleaseSummary.of(notes) }
+    if (lines.isNotEmpty()) Text("What's new · " + lines.joinToString(" · "), color = Pal.Silver,
+        style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+}
 
 internal enum class RowAction { DOWNLOADING, INSTALL, UPDATE, CHOOSE }
 
@@ -129,7 +158,8 @@ internal fun AvailableUpdates(
                 AppIcon(row.id, row.pkg.ifEmpty { null }, size = 36.dp)
                 Column(Modifier.weight(1f)) {
                     Text(row.label, style = MaterialTheme.typography.titleMedium, color = Pal.Text)
-                    Text("${row.installed} → ${row.target}", color = Pal.Silver)
+                    Text("${row.installed} → ${row.target}", color = Pal.Mint)
+                    WhatsNew(row.notes)
                     when {
                         pending(row) != null -> Text(pending(row).orEmpty(), color = Pal.Mint)
                         row.install != null -> Text("Ready to install · ${row.install.ready.asset.name}", color = Pal.Mint)

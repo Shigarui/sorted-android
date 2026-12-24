@@ -156,7 +156,7 @@ fun TextPromptDialog(
                 label = { Text(label) },
                 singleLine = singleLine,
                 minLines = if (singleLine) 1 else 3,
-                modifier = Modifier.stickField().fillMaxWidth(),
+                modifier = Modifier.stickField(onCancel = onDismiss).fillMaxWidth(),
             )
         },
         confirmButton = { TextButton(onClick = { if (v.isNotBlank()) onConfirm(v.trim()) }) { Text(confirm) } },

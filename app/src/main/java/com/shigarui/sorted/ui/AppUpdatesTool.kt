@@ -230,7 +230,8 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                     if (ready == null && !available(id)) return@mapNotNull null
                     val current = install?.current ?: AppUpdates.matchInstalled(ctx, id, results[id]) ?: return@mapNotNull null
                     AvailableUpdate(id, label, current.version,
-                        ready?.identity?.version ?: results.getValue(id).tag, install, staged[id]?.error, current.pkg, suggested(id))
+                        ready?.identity?.version ?: results.getValue(id).tag, install, staged[id]?.error, current.pkg, suggested(id),
+                        results[id]?.notes.orEmpty())
                 }
                 list to others
             }
@@ -415,15 +416,25 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                 val skipped = releaseKey != null && skip == releaseKey
                 var options by remember(id) { mutableStateOf(false) }
                 val previous = seen[id] ?: prefs.getString("seen:$id", null)
+                val comparison = release?.let { WatchChecks.compare(prefs, id, it, current) }
+                val mark = updateMark(release != null && available(id), current != null, comparison,
+                    previous != null && previous != releaseKey, skipped || pin != null || id in errors || release != null && WatchChecks.age(prefs, id, release) > 0L)
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(id, current?.pkg, size = 36.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(WatchImport.label(id, channel(id)), color = Pal.Text, style = MaterialTheme.typography.titleMedium)
-                        if (current != null) Text("${current.version} (${current.code})", color = Pal.Silver, style = MaterialTheme.typography.bodySmall)
+                        if (current != null) Text("${current.version} (${current.code})" +
+                            if (mark == UpdateMark.UPDATE) " → ${release?.tag}" else "",
+                            color = if (mark == UpdateMark.UPDATE) Pal.Mint else Pal.Silver, style = MaterialTheme.typography.bodySmall)
+                        if (mark != null) {
+                            Spacer(Modifier.height(4.dp))
+                            UpdatePill(mark)
+                        }
                     }
                 }
+                if (mark != null) WhatsNew(release?.notes.orEmpty())
                 if (current != null && current.pkg != WatchImport.source(id)) Text("Installed · ${current.pkg}", color = Pal.Dim, style = MaterialTheme.typography.bodySmall)
             if (release != null) {
                 val wait = WatchChecks.age(prefs,id,release)
@@ -441,7 +452,6 @@ internal fun AppUpdatesTool(availableOnly: Boolean = false) {
                         releaseKey -> "Seen"
                         else -> "Release changed"
                     }
-                    val comparison = WatchChecks.compare(prefs, id, release, current)
                     val hint = when {
                         comparison == null -> "Version unconfirmed"
                         comparison > 0 -> "Newer version"

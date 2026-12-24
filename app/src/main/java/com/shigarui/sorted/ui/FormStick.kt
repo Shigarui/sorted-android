@@ -3,6 +3,7 @@ package com.shigarui.sorted.ui
 import android.app.Activity
 import android.content.ContextWrapper
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.Window
@@ -20,10 +21,22 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.*
 import kotlin.math.abs
 
 internal enum class FormDirection { PREVIOUS, NEXT, UP, DOWN }
+
+internal enum class BackPress { CANCEL, HIDE_KEYBOARD, SYSTEM }
+
+/** What B does in a dialog with a text field. Other keys and an ordinary B with no keyboard stay with Android. */
+internal fun backPress(keyCode: Int, cancels: Boolean, keyboard: Boolean): BackPress = when {
+    keyCode != KeyEvent.KEYCODE_BUTTON_B -> BackPress.SYSTEM
+    cancels -> BackPress.CANCEL
+    keyboard -> BackPress.HIDE_KEYBOARD
+    else -> BackPress.SYSTEM
+}
 
 internal fun stickDirection(x: Float, y: Float, held: FormDirection?): FormDirection? {
     val threshold = if (held == null) .60f else .35f
@@ -40,6 +53,7 @@ private class Field {
     var position = Offset.Zero
     var focused = false
     var placed = false
+    var onCancel: (() -> Unit)? = null
 }
 
 private fun View.hostWindow(): Window? {
@@ -65,6 +79,7 @@ private class FormInput(val window: Window, val original: Window.Callback, val s
     private var direction: FormDirection? = null
     private var repeatJob: Job? = null
     private var seeking: Job? = null
+    private var tookB = false
 
     private fun stop() {
         repeatJob?.cancel()
@@ -82,6 +97,28 @@ private class FormInput(val window: Window, val original: Window.Callback, val s
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if (!hasFocus) { stop(); seeking?.cancel() }
         original.onWindowFocusChanged(hasFocus)
+    }
+
+    /** Android turns B into Back only while no keyboard is open: with one open it drops the press (seen on Android 16). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // MainActivity's own window already gives B to Controller.
+        if (event.keyCode != KeyEvent.KEYCODE_BUTTON_B || original is Activity) return original.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val decor = window.decorView
+            val keyboard = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            val cancel = fields.firstNotNullOfOrNull { it.onCancel }
+            val action = backPress(event.keyCode, cancel != null, keyboard)
+            tookB = action != BackPress.SYSTEM
+            when (action) {
+                BackPress.CANCEL -> cancel?.invoke()
+                BackPress.HIDE_KEYBOARD -> decor.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(decor.windowToken, 0)
+                BackPress.SYSTEM -> Unit
+            }
+        }
+        val used = tookB
+        if (event.action == KeyEvent.ACTION_UP) tookB = false
+        return used || original.dispatchKeyEvent(event)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -166,8 +203,10 @@ private fun registerInput(field: Field? = null, settings: LazyListState? = null,
     }
 }
 
-internal fun Modifier.stickField(): Modifier = composed {
+/** [onCancel]: for a one-field prompt, where B cancels at once instead of closing the keyboard first. */
+internal fun Modifier.stickField(onCancel: (() -> Unit)? = null): Modifier = composed {
     val field = remember { Field() }
+    SideEffect { field.onCancel = onCancel }
     registerInput(field)
     this.focusRequester(field.focus).onFocusChanged { field.focused = it.hasFocus }
         .onGloballyPositioned { field.position = it.positionInWindow(); field.placed = true }
