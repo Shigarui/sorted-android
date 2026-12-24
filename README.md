@@ -43,6 +43,18 @@ Labels come from project names, descriptions and topics. A desktop ROM utility m
 
 **4 · Review before installing.** In **Details**, select the APK variant and choose **Download and verify**. Follow progress in the Files queue, then return to **Review downloads**. Check the package and signer, especially on a first install. Use **Backup** to protect selected save folders before updating.
 
+## Go back to an older version
+
+Every published version stays on the [releases page](https://github.com/Shigarui/sorted-android/releases). Android does not install an older version over a newer one, so you have to uninstall Sorted first:
+
+1. Wait for transfers and rules to finish. In Sorted, choose **Settings → Backup & Transfer → Export settings** and check that you can find the file.
+2. Download the older APK from the releases page.
+3. Uninstall Sorted. Your own files stay where they are, and so do items in Sorted's trash.
+4. Install the older APK with another file manager or your browser.
+5. Open Sorted, tap **Import settings** and pick the exported file.
+
+The export has no passwords, keys or sign-ins, so enter those again. Activity history is lost. Android permissions and picked folders need to be allowed again. Versions before 1.0.42 ignore the list of tracked apps in the file. If you track Sorted in App Updates, choose **Skip this release** in its details so the version you left is not offered again.
+
 ## What makes Sorted different
 
 | On your handheld | What you can do |
