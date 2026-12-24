@@ -33,12 +33,14 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
     var gaming by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     val room = (AppFeeds.LIMIT - watches.size).coerceAtLeast(0)
-    WatchPanel("GitHub · Public projects", close) {
+    WatchPanel("GitHub · Projects", close) {
         val rows = projects
         if (rows == null) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
-                    Text("Browse public repositories and stars. No sign-in. Up to 1,000 of each.", color = Pal.Text)
+                    Text(if (AppFeeds.gate?.signedIn == true)
+                        "Browse repositories and stars, up to 1,000 of each. With your own username, private repositories your GitHub key can see are listed first."
+                        else "Browse public repositories and stars. No sign-in. Up to 1,000 of each. To see your own private repositories, add a GitHub key in Manage watches.", color = Pal.Text)
                     OutlinedTextField(input, { input = it.take(64); error = "" }, singleLine = true,
                         enabled = !busy, modifier = Modifier.fillMaxWidth().stickField(), label = { Text("GitHub username") })
                     FlowRow {
@@ -77,7 +79,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                 }
             }
             val visible = rows.filter {
-                (source == 0 || (source == 1 && it.owned) || (source == 2 && it.starred)) &&
+                (source == 0 || (source == 1 && it.owned) || (source == 2 && it.starred) || (source == 3 && it.hidden)) &&
                     (!android || it.android) && (!gaming || it.gaming.isNotEmpty()) && (!checked || it.id in selected) && (it.id.contains(search.trim(),true) || it.gaming.any { label -> label.contains(search.trim(),true) })
             }
             LazyColumn {
@@ -85,7 +87,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                     OutlinedTextField(search,{ search = it },singleLine = true,modifier = Modifier.fillMaxWidth().stickField(),
                         label = { Text("Search project, owner or gaming label") })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("All","Owned","Starred").forEachIndexed { i, label ->
+                        (listOf("All","Owned","Starred") + if (rows.any { it.hidden }) listOf("Private") else emptyList()).forEachIndexed { i, label ->
                             FilterChip(source == i,{ source = i },label = { Text(label) })
                         }
                         FilterChip(gaming,{ gaming = !gaming },label = { Text("Retro gaming") })
@@ -105,7 +107,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(row.id,color = Pal.Text)
                             if (row.gaming.isNotEmpty()) Text(row.gaming.joinToString(" · "),color = Pal.Gold)
-                            Text(listOfNotNull(if (row.android) "Android hint" else null,if (row.owned) "Owned" else null,if (row.starred) "Starred" else null,
+                            Text(listOfNotNull(if (row.hidden) "Private" else null,if (row.android) "Android hint" else null,if (row.owned) "Owned" else null,if (row.starred) "Starred" else null,
                                 if (row.fork) "Fork" else null,if (row.archived) "Archived" else null,
                                 if (watched) "Already watched" else null).joinToString(" · "),color = Pal.Silver)
                         }

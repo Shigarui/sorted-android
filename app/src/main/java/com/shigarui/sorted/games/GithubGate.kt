@@ -27,6 +27,8 @@ internal class GithubGate(
     @Volatile private var rejected: String? = null
     private fun key(): String? = token().takeIf { it.isNotEmpty() && it != rejected }
     val signedIn get() = key() != null
+    /** Changes when a key is added, replaced, removed or rejected, so lists loaded with another one are not reused. */
+    val identity get() = key()?.hashCode()?.toString(16).orEmpty()
     val keyRejected get() = token().let { it.isNotEmpty() && it == rejected }
 
     // GitHub counts a key's requests per account, whatever the network, so its numbers are kept apart from public ones.

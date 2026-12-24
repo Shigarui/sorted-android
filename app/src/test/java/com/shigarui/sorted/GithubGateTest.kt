@@ -265,4 +265,49 @@ class GithubGateTest {
         assertEquals("Beta", patch["channel:$good"])
         assertTrue(patch.containsKey("pin:$bad")); assertNull(patch["pin:$bad"])
     }
+
+    private fun account(privateRows: String, privateCode: Int = 200) = client {
+        when {
+            it.url.encodedPath == "/user" -> Reply(200, """{"login":"Me"}""")
+            it.url.encodedPath == "/user/repos" -> Reply(privateCode, privateRows)
+            it.url.encodedPath.endsWith("/repos") -> Reply(200, """[{"full_name":"me/fork","fork":true}]""")
+            else -> Reply(200, "[]")
+        }
+    }
+
+    @Test fun ownPrivateRepositoriesAreListedFirstWithAKey() = runTest {
+        val c = account("""[{"full_name":"Me/Secret","private":true},{"full_name":"other/secret","private":true}]""")
+        assertEquals(listOf("me/fork"), GithubLibrary.load("me", c).rows.map { it.id }) // no key: public only
+        assertFalse(sent.any { it.encodedPath.startsWith("/user") && !it.encodedPath.startsWith("/users") })
+        signIn("a".repeat(40)) // the public list was cached; a new key must not reuse it
+        val loaded = GithubLibrary.load("me", c)
+        assertEquals(listOf("me/secret" to true, "me/fork" to false), loaded.rows.map { it.id to it.hidden })
+        assertEquals("", loaded.note)
+        key = "" // forgetting the key hides them again at once
+        assertEquals(listOf("me/fork"), GithubLibrary.load("me", c).rows.map { it.id })
+    }
+
+    @Test fun someoneElsesProfileNeverShowsMyPrivateRepositories() = runTest {
+        signIn("b".repeat(40))
+        val loaded = GithubLibrary.load("friend", account("""[{"full_name":"Me/Secret","private":true}]"""))
+        assertFalse(loaded.rows.any { it.hidden })
+        assertFalse(sent.any { it.encodedPath == "/user/repos" })
+        assertEquals("", loaded.note)
+    }
+
+    @Test fun aKeyWithoutPrivateAccessSaysHowToFixIt() = runTest {
+        signIn("c".repeat(40))
+        val loaded = GithubLibrary.load("me", account("[]"))
+        assertEquals(GithubLibrary.NO_PRIVATE, loaded.note)
+        assertEquals(listOf("me/fork"), loaded.rows.map { it.id })
+        // Not cached: after the key is changed on GitHub, Browse sees the difference
+        assertTrue(GithubLibrary.load("me", account("""[{"full_name":"me/x","private":true}]""")).rows.first().hidden)
+    }
+
+    @Test fun aFailedPrivateListKeepsThePublicOne() = runTest {
+        signIn("d".repeat(40))
+        val loaded = GithubLibrary.load("me", account("{}", 500))
+        assertEquals(listOf("me/fork"), loaded.rows.map { it.id })
+        assertTrue(loaded.note, loaded.note.startsWith("Private repositories could not be loaded"))
+    }
 }
