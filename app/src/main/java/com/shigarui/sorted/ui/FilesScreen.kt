@@ -9,6 +9,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -489,6 +492,7 @@ fun FilesScreen(
 
     // --- Handheld controls (Files level): panes, Places, tools, actions, quick access and B
     var selectionMenu by remember { mutableStateOf<PaneState?>(null) }
+    var extractAsk by remember { mutableStateOf<PaneState?>(null) }
     var bulk by remember { mutableStateOf<Pair<PaneState, List<File>>?>(null) }
     var powerRename by remember { mutableStateOf<Pair<PaneState, List<File>>?>(null) }
     var reviewTransfer by remember { mutableStateOf<ReviewRequest?>(null) }
@@ -537,6 +541,30 @@ fun FilesScreen(
             rightPane.refresh()
         }
     }
+    /** One item gets the simple name box, several get Bulk rename. */
+    fun renameSelected(pane: PaneState, files: List<FileEntry>) {
+        val one = files.singleOrNull()
+        if (one != null) renameTarget = pane to one else if (canRename(files)) bulk = pane to files.map { File(it.path) }
+    }
+    fun extractSelected(pane: PaneState, archives: List<FileEntry>, dest: String) {
+        val jobs = extractJobsFor(archives, dest)
+        jobs.forEach { TransferManager.enqueue(ctx, it) }
+        pane.selectedPaths = emptySet()
+        toast(ctx, "Extracting ${jobs.size} archive(s) into ${FilePaths.name(dest)}")
+    }
+    extractAsk?.let { pane ->
+        val archives = extractableArchives(pane.entries.filter { it.path in pane.selectedPaths })
+        val otherPane = if (pane.id == 0) rightPane else leftPane
+        ExtractDialog(
+            names = archives.map { it.name },
+            here = FilePaths.name(pane.path),
+            other = if (otherPane.storage == StorageType.LOCAL && !otherPane.inArchive && otherPane.path != pane.path)
+                "Pane ${otherPane.id + 1}: ${FilePaths.name(otherPane.path)}" else null,
+            onHere = { extractAsk = null; extractSelected(pane, archives, pane.path) },
+            onOther = { extractAsk = null; extractSelected(pane, archives, otherPane.path) },
+            onDismiss = { extractAsk = null },
+        )
+    }
     selectionMenu?.let { pane ->
         val files = pane.entries.filter { it.path in pane.selectedPaths }
         if (pane.inArchive) {
@@ -557,11 +585,8 @@ fun FilesScreen(
         val otherPane = if (pane.id == 0) rightPane else leftPane
         val archives = extractableArchives(files)
         fun extractTo(dest: String) {
-            val jobs = extractJobsFor(archives, dest)
-            jobs.forEach { TransferManager.enqueue(ctx, it) }
-            pane.selectedPaths = emptySet()
             selectionMenu = null
-            toast(ctx, "Extracting ${jobs.size} archive(s) into ${FilePaths.name(dest)}")
+            extractSelected(pane, archives, dest)
         }
         SelectionActionsDialog(
             count = files.size, otherPaneNumber = other,
@@ -570,12 +595,7 @@ fun FilesScreen(
             onExtractToOther = if (archives.isNotEmpty() && otherPane.storage == StorageType.LOCAL && !otherPane.inArchive)
                 ({ extractTo(otherPane.path) }) else null,
             canZip = pane.storage == StorageType.LOCAL && !pane.inArchive,
-            onRename = if (files.isNotEmpty() && !pane.inArchive && files.all {
-                it.storage == StorageType.LOCAL && !ShizukuBridge.isProtectedAndroidDir(it.path)
-            }) ({
-                selectionMenu = null
-                bulk = pane to files.map { File(it.path) }
-            }) else null,
+            onRename = if (canRename(files)) ({ selectionMenu = null; renameSelected(pane, files) }) else null,
             allSelected = pane.entries.isNotEmpty() && pane.entries.all { it.path in pane.selectedPaths },
             onCopy = { selectionMenu = null; reviewTransfer = ReviewRequest(pane, files, RuleAction.COPY, if (pane.id == 0) rightPane else leftPane) },
             onMove = { selectionMenu = null; reviewTransfer = ReviewRequest(pane, files, RuleAction.MOVE, if (pane.id == 0) rightPane else leftPane) },
@@ -1066,6 +1086,8 @@ fun FilesScreen(
                             onDeleteSelected = { files -> deleteTargets = leftPane to files },
                             onZipSelected = { files -> zipSelection(leftPane, files) },
                             onSelectionMenu = { selectionMenu = leftPane },
+                            onRenameSelected = { files -> renameSelected(leftPane, files) },
+                            onExtractSelected = { if (leftPane.inArchive) selectionMenu = leftPane else extractAsk = leftPane },
                             dragEnabled = true,
                             onDropFromOther = { files -> dropAsk = rightPane to files },
                             onRunFolderRules = {
@@ -1095,6 +1117,8 @@ fun FilesScreen(
                             onDeleteSelected = { files -> deleteTargets = rightPane to files },
                             onZipSelected = { files -> zipSelection(rightPane, files) },
                             onSelectionMenu = { selectionMenu = rightPane },
+                            onRenameSelected = { files -> renameSelected(rightPane, files) },
+                            onExtractSelected = { if (rightPane.inArchive) selectionMenu = rightPane else extractAsk = rightPane },
                             dragEnabled = true,
                             onDropFromOther = { files -> dropAsk = leftPane to files },
                             onRunFolderRules = {
@@ -1126,6 +1150,8 @@ fun FilesScreen(
                             onDeleteSelected = { files -> deleteTargets = leftPane to files },
                             onZipSelected = { files -> zipSelection(leftPane, files) },
                             onSelectionMenu = { selectionMenu = leftPane },
+                            onRenameSelected = { files -> renameSelected(leftPane, files) },
+                            onExtractSelected = { if (leftPane.inArchive) selectionMenu = leftPane else extractAsk = leftPane },
                             dragEnabled = true,
                             onDropFromOther = { files -> dropAsk = rightPane to files },
                             onRunFolderRules = {
@@ -1152,6 +1178,8 @@ fun FilesScreen(
                             onDeleteSelected = { files -> deleteTargets = rightPane to files },
                             onZipSelected = { files -> zipSelection(rightPane, files) },
                             onSelectionMenu = { selectionMenu = rightPane },
+                            onRenameSelected = { files -> renameSelected(rightPane, files) },
+                            onExtractSelected = { if (rightPane.inArchive) selectionMenu = rightPane else extractAsk = rightPane },
                             dragEnabled = true,
                             onDropFromOther = { files -> dropAsk = leftPane to files },
                             onRunFolderRules = {
@@ -1186,6 +1214,8 @@ fun FilesScreen(
                             onDeleteSelected = { files -> deleteTargets = pane to files },
                             onZipSelected = { files -> zipSelection(pane, files) },
                             onSelectionMenu = { selectionMenu = pane },
+                            onRenameSelected = { files -> renameSelected(pane, files) },
+                            onExtractSelected = { if (pane.inArchive) selectionMenu = pane else extractAsk = pane },
                             onRunFolderRules = {
                                 scope.launch {
                                     val res = App.executor.runAll(onlyFolderKey = SortRuleEntity.folderKeyOf(pane.storage, pane.path))
@@ -1524,7 +1554,7 @@ fun FilesScreen(
                 renameTarget = null
                 scope.launch {
                     runCatching { App.storage.rename(entry, newName) }
-                        .onSuccess { pane.refresh(); toast(ctx, "Renamed to $newName") }
+                        .onSuccess { pane.selectedPaths = pane.selectedPaths - entry.path; pane.refresh(); toast(ctx, "Renamed to $newName") }
                         .onFailure { toast(ctx, "Rename failed: ${it.message}") }
                 }
             },
@@ -1730,6 +1760,22 @@ private fun PaneSwitchChip(
     }
 }
 
+/** One item can be renamed anywhere. Bulk rename works on files Sorted reaches directly. */
+private fun canRename(files: List<FileEntry>): Boolean = files.size == 1 ||
+    files.isNotEmpty() && files.all { it.storage == StorageType.LOCAL && !ShizukuBridge.isProtectedAndroidDir(it.path) }
+
+@Composable
+private fun BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).heightIn(min = 36.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilePaneView(
@@ -1746,6 +1792,8 @@ private fun FilePaneView(
     onDeleteSelected: (List<FileEntry>) -> Unit,
     onZipSelected: (List<FileEntry>) -> Unit,
     onSelectionMenu: () -> Unit,
+    onRenameSelected: (List<FileEntry>) -> Unit,
+    onExtractSelected: () -> Unit,
     onRunFolderRules: () -> Unit,
     /** Both panes on screen: files can be dragged to the other pane, and this pane accepts drops. */
     dragEnabled: Boolean = false,
@@ -1942,12 +1990,14 @@ private fun FilePaneView(
         // Multi-select action bar
         if (pane.selectedPaths.isNotEmpty()) {
             val selectedEntries = pane.entries.filter { it.path in pane.selectedPaths }
-            Row(
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(Pal.NavIndicator)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+            Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1996,6 +2046,15 @@ private fun FilePaneView(
                 IconButton(onClick = { pane.selectedPaths = emptySet() }, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Filled.Close, "Clear selection", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
+            }
+            // Named buttons: these used to be found only behind the "selected" label.
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                if (!pane.inArchive && canRename(selectedEntries))
+                    BarAction(Icons.Filled.DriveFileRenameOutline, "Rename") { onRenameSelected(selectedEntries) }
+                if (pane.inArchive || extractableArchives(selectedEntries).isNotEmpty())
+                    BarAction(Icons.Filled.Unarchive, "Extract", onExtractSelected)
+                if (!pane.inArchive) BarAction(Icons.Filled.MoreVert, "More…", onSelectionMenu)
+            }
             }
             Spacer(Modifier.height(4.dp))
         }

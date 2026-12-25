@@ -143,7 +143,7 @@ fun SelectionActionsDialog(
                 MenuRow("Copy to pane $otherPaneNumber…", focus = first, onClick = onCopy)
                 MenuRow("Move to pane $otherPaneNumber…", onClick = onMove)
                 MenuRow("Cut (paste anywhere)", onClick = onCut)
-                if (onRename != null) MenuRow("Bulk rename…", onClick = onRename)
+                if (onRename != null) MenuRow(if (count == 1) "Rename…" else "Bulk rename…", onClick = onRename)
                 if (canZip) MenuRow("ZIP here", onClick = onZip)
                 val archives = if (archiveCount == 1) "1 archive" else "$archiveCount archives"
                 if (onExtractHere != null) MenuRow("Extract $archives here", onClick = onExtractHere)
@@ -156,6 +156,27 @@ fun SelectionActionsDialog(
             FocusOnOpen(first)
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Extract from the selection bar: one folder per archive, here or in the other pane. */
+@Composable
+internal fun ExtractDialog(names: List<String>, here: String, other: String?, onHere: () -> Unit, onOther: () -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Pal.Sheet,
+        title = { Text(names.singleOrNull()?.let { "Extract $it" } ?: "Extract ${names.size} archives") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(if (names.size == 1) "It gets its own folder. Existing files are kept." else "Each archive gets its own folder. Other marked files are left alone. Existing files are kept.",
+                    style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+                MenuRow("Here: $here", focus = first, onClick = onHere)
+                if (other != null) MenuRow(other, onClick = onOther)
+            }
+            FocusOnOpen(first)
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
