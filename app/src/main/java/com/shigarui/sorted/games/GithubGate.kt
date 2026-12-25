@@ -29,6 +29,8 @@ internal class GithubGate(
     val signedIn get() = key() != null
     /** Changes when a key is added, replaced, removed or rejected, so lists loaded with another one are not reused. */
     val identity get() = key()?.hashCode()?.toString(16).orEmpty()
+    /** Fine-grained keys can be limited to chosen repositories. GitHub has no way to ask which. */
+    val fineGrained get() = key()?.startsWith("github_pat_") == true
     val keyRejected get() = token().let { it.isNotEmpty() && it == rejected }
 
     // GitHub counts a key's requests per account, whatever the network, so its numbers are kept apart from public ones.

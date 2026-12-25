@@ -36,8 +36,11 @@ internal object GithubLibrary {
         for (id in ids) put(JSONObject().put("url",id).put("channel","Stable"))
     }.toString()
 
-    /** [note] is shown above the list: a page limit or a failure that cut the list short. A [partial] list is never cached. */
-    data class Loaded(val rows: List<Project>, val note: String = "", val partial: Boolean = false)
+    /**
+     * [note] is shown above the list: a page limit or a failure that cut the list short. A [partial] list is never cached.
+     * [tip] is a hint about a list with nothing visibly wrong.
+     */
+    data class Loaded(val rows: List<Project>, val note: String = "", val partial: Boolean = false, val tip: String = "")
 
     private const val CACHE_NANOS = 600_000_000_000L
     private const val CACHE_USERS = 4
@@ -51,17 +54,17 @@ internal object GithubLibrary {
      * One lookup costs up to 20 requests (31 on your own account with a key) against GitHub's shared 60/hour limit, which App Updates also
      * uses. Complete results are kept in memory for 10 minutes per username and key so Browse, back and retry reuse them.
      * A list cut at the page limit is complete as far as GitHub allows and keeps its note. Failures are never
-     * cached, and neither is a partial list from a failed later page.
+     * cached, and neither is a partial list from a failed later page. [fresh] asks GitHub again whatever is kept.
      */
     suspend fun load(user: String, client: Call.Factory = ReleaseSources.baseClient,
-                     now: () -> Long = System::nanoTime): Loaded {
+                     fresh: Boolean = false, now: () -> Long = System::nanoTime): Loaded {
         require(username(user) == user)
         val key = user.lowercase() + "|" + AppFeeds.gate?.identity.orEmpty()
-        synchronized(cache) { cache[key] }?.takeIf { now() - it.time in 0L until CACHE_NANOS }?.let { return it.loaded }
+        if (!fresh) synchronized(cache) { cache[key] }?.takeIf { now() - it.time in 0L until CACHE_NANOS }?.let { return it.loaded }
         val loaded = fetch(user, client)
-        if (!loaded.partial) synchronized(cache) {
-            cache.remove(key)
-            cache[key] = Cached(now(), loaded)
+        synchronized(cache) {
+            cache.remove(key) // also when partial: a newer look must not be followed by the older list
+            if (!loaded.partial) cache[key] = Cached(now(), loaded)
             while (cache.size > CACHE_USERS) cache.remove(cache.keys.first())
         }
         return loaded
@@ -69,10 +72,13 @@ internal object GithubLibrary {
 
     private fun failureText(e: Exception) = if (e is AppFeeds.CheckError) e.reason.trimEnd('.') else "connection problem"
 
+    /** Newest repository first, and for stars the newest star. It also decides which ones the page limit keeps. */
+    private const val NEWEST = "sort=created&direction=desc"
+
     /** Reads one page into [projects] and says whether GitHub reports a next page. */
     private suspend fun readPage(user: String, kind: String, page: Int, owned: Boolean, client: Call.Factory,
                                  projects: MutableMap<String,Project>): Boolean =
-        ask("users/$user/$kind?per_page=100&page=$page",client) { response -> addRows(response,owned,false,user,projects) }
+        ask("users/$user/$kind?$NEWEST&per_page=100&page=$page",client) { response -> addRows(response,owned,false,user,projects) }
 
     private suspend fun <T> ask(path: String, client: Call.Factory, read: (Response) -> T): T {
         val request = Request.Builder().url("https://api.github.com/$path").header("User-Agent",ReleaseSources.UA).build()
@@ -118,6 +124,9 @@ internal object GithubLibrary {
     internal const val NO_PRIVATE = "Your GitHub key cannot see any private repositories. On GitHub, edit the key: choose All repositories " +
         "or Only select repositories, set Contents to Read-only, then Browse again."
 
+    internal const val LIMITED_KEY = "Missing a new private repository? A GitHub key set to Only select repositories does not include ones " +
+        "you create later. On GitHub, edit the key and add them, or choose All repositories. Then choose Refresh."
+
     /**
      * GitHub's profile pages list public repositories only, even with a key. When [user] is the key's own account, this
      * asks for its private ones too. Returns a note when they are missing, or null.
@@ -128,7 +137,7 @@ internal object GithubLibrary {
             val login = ask("user",client) { JSONObject(body(it)).optString("login") }
             if (!login.equals(user,true)) return null
             for (page in 1..PAGES) {
-                val more = ask("user/repos?visibility=private&affiliation=owner&per_page=100&page=$page",client) {
+                val more = ask("user/repos?visibility=private&affiliation=owner&$NEWEST&per_page=100&page=$page",client) {
                     addRows(it,true,true,user,projects)
                 }
                 if (!more) return if (projects.isEmpty()) NO_PRIVATE else null
@@ -166,6 +175,7 @@ internal object GithubLibrary {
                 if (page == PAGES) notes += "Only the first ${PAGES * 100} $what were loaded."
             }
         }
-        Loaded(projects.values.toList(),notes.joinToString(" "),privateNote != null)
+        val tip = if (AppFeeds.gate?.fineGrained == true && projects.values.any { it.hidden }) LIMITED_KEY else ""
+        Loaded(projects.values.toList(),notes.joinToString(" "),privateNote != null,tip)
     }
 }

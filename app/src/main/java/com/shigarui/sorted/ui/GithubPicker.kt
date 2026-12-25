@@ -25,6 +25,8 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
     var busy by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<GithubLibrary.Project>?>(null) }
     var note by remember { mutableStateOf("") }
+    var tip by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf("") } // whose list this is
     val scope = rememberCoroutineScope()
     val selected = remember { mutableStateMapOf<String,Boolean>() }
     var search by remember { mutableStateOf("") }
@@ -33,13 +35,30 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
     var gaming by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     val room = (AppFeeds.LIMIT - watches.size).coerceAtLeast(0)
+    fun refresh() {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                val loaded = GithubLibrary.load(shown, fresh = true)
+                note = loaded.note
+                tip = loaded.tip
+                projects = loaded.rows
+                if (!loaded.partial) selected.keys.retainAll(loaded.rows.mapTo(HashSet()) { it.id })
+            } catch (e: CancellationException) { throw e }
+            catch (e: AppFeeds.CheckError) { error = "Not refreshed. " + e.reason }
+            catch (_: Exception) { error = "Not refreshed. Check your connection and retry." }
+            finally { busy = false }
+        }
+    }
     WatchPanel("GitHub · Projects", close) {
         val rows = projects
         if (rows == null) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     Text(if (AppFeeds.gate?.signedIn == true)
-                        "Browse repositories and stars, up to 1,000 of each. With your own username, private repositories your GitHub key can see are listed first."
+                        "Browse repositories and stars, up to 1,000 of each. With your own username, private repositories your GitHub key can see are listed first, newest at the top."
                         else "Browse public repositories and stars. No sign-in. Up to 1,000 of each. To see your own private repositories, add a GitHub key in Manage watches.", color = Pal.Text)
                     OutlinedTextField(input, { input = it.take(64); error = "" }, singleLine = true,
                         enabled = !busy, modifier = Modifier.fillMaxWidth().stickField(), label = { Text("GitHub username") })
@@ -57,6 +76,8 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                                 try {
                                     val loaded = GithubLibrary.load(name)
                                     note = loaded.note
+                                    tip = loaded.tip
+                                    shown = name
                                     projects = loaded.rows
                                     rememberUser(if (keep) name else "")
                                 } catch (e: CancellationException) { throw e }
@@ -72,8 +93,11 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
             }
         } else {
             if (note.isNotBlank()) Text(note,color = Pal.Gold)
+            if (error.isNotBlank()) Text(error,color = Pal.Gold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${selected.size} selected · $room slots · Stable",Modifier.weight(1f),color = Pal.Text)
+                // Relabelled, not disabled: disabling a focused button drops the controller cursor.
+                TextButton(onClick = { refresh() }) { Text(if (busy) "Refreshing…" else "Refresh") }
                 Button(enabled = selected.isNotEmpty(), onClick = { preview(GithubLibrary.selection(selected.keys)) }) {
                     Text("Preview")
                 }
@@ -95,6 +119,7 @@ internal fun GithubPicker(saved: String, rememberUser: (String) -> Unit,
                         FilterChip(checked,{ checked = !checked },label = { Text("Selected") })
                     }
                     Text("${visible.size} projects · Combine Retro gaming and Android hints to narrow results. Compatibility is unverified.",color = Pal.Silver)
+                    if (tip.isNotBlank()) Text(tip,color = Pal.Silver)
                 }
                 items(visible,key = { it.id }) { row ->
                     val watched = WatchImport.slot(row.id,AppFeeds.Channel.Stable,watches) == null

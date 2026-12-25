@@ -304,6 +304,35 @@ class GithubGateTest {
         assertTrue(GithubLibrary.load("me", account("""[{"full_name":"me/x","private":true}]""")).rows.first().hidden)
     }
 
+    @Test fun newestRepositoriesAreAskedForFirst() = runTest {
+        signIn("e".repeat(40))
+        val c = account("""[{"full_name":"me/new","private":true},{"full_name":"me/a-old","private":true}]""")
+        assertEquals(listOf("me/new", "me/a-old", "me/fork"), GithubLibrary.load("me", c).rows.map { it.id })
+        val lists = sent.filter { it.encodedPath != "/user" }
+        assertEquals(3, lists.size) // private, owned, stars
+        for (url in lists) {
+            assertEquals("created", url.queryParameter("sort"))
+            assertEquals("desc", url.queryParameter("direction"))
+        }
+        assertEquals("private", lists.first().queryParameter("visibility"))
+    }
+
+    @Test fun onlyAKeyThatCanBeLimitedGetsTheMissingRepositoryTip() = runTest {
+        val rows = """[{"full_name":"me/x","private":true}]"""
+        signIn("github_pat_" + "a".repeat(40))
+        val loaded = GithubLibrary.load("me", account(rows))
+        assertEquals(GithubLibrary.LIMITED_KEY, loaded.tip)
+        assertEquals("", loaded.note)
+        assertFalse(loaded.partial) // a tip is not a problem, so the list is still kept
+        assertEquals("", GithubLibrary.load("friend", account(rows)).tip)
+        signIn("ghp_" + "b".repeat(36))
+        assertEquals("", GithubLibrary.load("me", account(rows)).tip)
+        signIn("github_pat_" + "c".repeat(40)) // sees none: the stronger note covers it
+        val none = GithubLibrary.load("me", account("[]"))
+        assertEquals(GithubLibrary.NO_PRIVATE, none.note)
+        assertEquals("", none.tip)
+    }
+
     @Test fun aFailedPrivateListKeepsThePublicOne() = runTest {
         signIn("d".repeat(40))
         val loaded = GithubLibrary.load("me", account("{}", 500))

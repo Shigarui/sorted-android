@@ -121,7 +121,7 @@ If you installed a development build signed with a different certificate, export
 
 ### 3. Retro Gaming & Emulation Toolkit (Game Tools)
 - **[App Updates](#app-updates)** — Track up to 50 watches, including independent channels. Use GitHub owner/repository names or HTTPS project links for GitLab.com and Codeberg.org. Stable GitHub checks can look beyond the 20 most recent releases when no stable release appears there. Sorted can skip newer releases without a matching APK and reuse cached responses.
-- **Public GitHub profiles** — Browse up to 1,000 public repositories and 1,000 stars per profile. The picker combines duplicates, marks forks and archived projects, and keeps selections across filters. It reuses complete lookups for up to ten minutes. If a later page fails, review the partial list or retry. Private projects are not shown.
+- **Public GitHub profiles** — Browse up to 1,000 public repositories and 1,000 stars per profile. The picker combines duplicates, marks forks and archived projects, and keeps selections across filters. It reuses complete lookups for up to ten minutes. If a later page fails, review the partial list or retry. Your own private projects are listed first when you save a GitHub key that can see them.
 - **Import existing lists** — Preview pasted links, URL lists or Obtainium JSON. Review package IDs, channel mappings and simple APK filters. Unsupported settings can put a watch on hold. Credentials and custom headers are never imported.
 - **Scheduled checks** — Choose 6, 12 or 24 hours and optionally require charging or an unmetered network. The minimum age for alerts and bulk updates can be off, 1, 3 or 7 days. Android may delay scheduled work.
 

@@ -49,6 +49,35 @@ class GithubLibraryTest {
         assertEquals(4,count[0])
     }
 
+    @Test fun refreshSkipsTheCacheAndReplacesIt() = runTest {
+        var rows = """[{"full_name":"a/one"}]"""
+        var code = 200
+        val count = intArrayOf(0)
+        val client = fake(count) { req, _ ->
+            if (req.url.encodedPath.endsWith("/repos")) Triple(200,rows,emptyMap()) else Triple(code,"[]",emptyMap())
+        }
+        GithubLibrary.load("a",client)
+        rows = """[{"full_name":"a/two"},{"full_name":"a/one"}]"""
+        assertEquals(1,GithubLibrary.load("a",client).rows.size)
+        assertEquals(2,GithubLibrary.load("a",client,fresh = true).rows.size)
+        assertEquals(4,count[0])
+        assertEquals(2,GithubLibrary.load("a",client).rows.size) // the refreshed list is the one kept
+        assertEquals(4,count[0])
+        code = 500
+        assertTrue(GithubLibrary.load("a",client,fresh = true).partial)
+        GithubLibrary.load("a",client) // a cut-short refresh is not followed by the older list
+        assertEquals(8,count[0])
+    }
+
+    @Test fun failedRefreshKeepsTheOldList() = runTest {
+        var code = 200
+        val client = fake(intArrayOf(0)) { _, _ -> Triple(code,"[]",emptyMap()) }
+        val first = GithubLibrary.load("a",client)
+        code = 403
+        assertTrue(runCatching { GithubLibrary.load("a",client,fresh = true) }.exceptionOrNull() is AppFeeds.CheckError)
+        assertSame(first,GithubLibrary.load("a",client))
+    }
+
     @Test fun failedLookupIsNotCached() = runTest {
         val count = intArrayOf(0)
         val client = fake(count) { _, n -> if (n == 1) Triple(403,"{}",emptyMap()) else Triple(200,"""[{"full_name":"a/one"}]""",emptyMap()) }

@@ -64,7 +64,7 @@ internal fun GithubKeySettings() {
     }
     Text("Optional. Most people do not need this. A key from your own GitHub account raises the limit from 60 to 5,000 checks an hour. " +
         "Create a fine-grained token with Public repositories access and no added permissions. " +
-        "To list and track your own private projects, choose All repositories or Only select repositories instead, and add Contents as read-only. " +
+        "To list and track your own private projects, choose All repositories or Only select repositories instead, and add Contents as read-only. Only select repositories does not include ones you create later. " +
         "Sorted encrypts it on this device, sends it only to api.github.com, and leaves it out of backups, list sync and shared logs.", color = Pal.Text)
     OutlinedTextField(input, { input = it.trim().take(300); message = "" }, singleLine = true, enabled = !testing,
         visualTransformation = PasswordVisualTransformation(),
