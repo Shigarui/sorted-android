@@ -15,6 +15,8 @@ object UiRequests {
     var tab by mutableStateOf<String?>(null)
     var focusPane by mutableStateOf<Int?>(null)
     var showTrash by mutableStateOf(false)
+    /** Find duplicates, for the folder open in Files or for everything. */
+    var showDuplicates by mutableStateOf(false)
     /** Open the setup wizard (first launch, Settings → Setup wizard, the Manual). */
     var showSetup by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)

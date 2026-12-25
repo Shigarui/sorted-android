@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 internal enum class RuleFolderField(val title: String) {
-    SOURCE("Source folder"), DESTINATION("Destination folder")
+    SOURCE("Source folder"), DESTINATION("Destination folder"), SCAN("Folder to scan")
 }
 
 internal data class RuleFolder(val type: StorageType, val path: String, val label: String)
@@ -63,7 +63,7 @@ internal fun RuleFolderPicker(
     val connections by App.connections.connections.collectAsState()
     val roots = buildList {
         add(RuleFolder(StorageType.LOCAL, LocalStorage.defaultRoot(), "Phone storage"))
-        drives.filterNot { field == RuleFolderField.DESTINATION && it.readOnly }.forEach {
+        drives.filterNot { field != RuleFolderField.SOURCE && it.readOnly }.forEach {
             add(RuleFolder(StorageType.LOCAL, it.path, it.label))
         }
         if (!localOnly) {

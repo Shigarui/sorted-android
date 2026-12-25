@@ -1,6 +1,7 @@
 package com.shigarui.sorted
 
 import com.shigarui.sorted.ui.storageIcon
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
 import android.os.Bundle
@@ -285,6 +286,10 @@ class MainActivity : ComponentActivity() {
             ui.message = null
         }
         if (ui.showTrash) com.shigarui.sorted.ui.TrashDialog(onDismiss = { ui.showTrash = false })
+        if (ui.showDuplicates) com.shigarui.sorted.ui.DuplicatesDialog(
+            here = activePane.path.takeIf { activePane.storage == StorageType.LOCAL && !activePane.inArchive && !com.shigarui.sorted.storage.ShizukuBridge.isProtectedAndroidDir(it) },
+            onDismiss = { ui.showDuplicates = false },
+        )
         if (ui.showFeedback) com.shigarui.sorted.ui.FeedbackDialog(close = { ui.showFeedback = false })
         // First launch: the setup wizard (skippable; Settings and the Manual open it again)
         LaunchedEffect(Unit) { if (!App.prefs.setupDone) ui.showSetup = true }
@@ -436,6 +441,10 @@ class MainActivity : ComponentActivity() {
                         item {
                             DrawerRow(Icons.Filled.Storage, "Storage overview", Pal.Mint) {
                                 showStorage = true
+                                scope.launch { drawerState.close() }
+                            }
+                            DrawerRow(Icons.Filled.ContentCopy, "Find duplicates", Pal.Mint) {
+                                ui.showDuplicates = true
                                 scope.launch { drawerState.close() }
                             }
                         }

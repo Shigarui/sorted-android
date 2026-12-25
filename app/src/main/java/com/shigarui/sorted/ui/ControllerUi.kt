@@ -84,6 +84,7 @@ internal fun FocusOnOpen(fr: FocusRequester) {
 fun QuickAccessDialog(
     onQueue: (() -> Unit)?,
     onGameTools: () -> Unit,
+    onDuplicates: () -> Unit,
     onPowerRename: (() -> Unit)?,
     onCreateFolder: (() -> Unit)?,
     otherPaneNumber: Int,
@@ -102,6 +103,7 @@ fun QuickAccessDialog(
                 MenuRow("Search this folder", onClick = onSearch)
                 if (onCreateFolder != null) MenuRow("Create folder", onClick = onCreateFolder)
                 MenuRow("Game Tools", onClick = onGameTools)
+                MenuRow("Find duplicates", onClick = onDuplicates)
                 if (onPowerRename != null) MenuRow("Power Rename", onClick = onPowerRename)
                 MenuRow("Sort & folder tools", onClick = onSort)
                 MenuRow("Switch to pane $otherPaneNumber", onClick = onSwitchPane)

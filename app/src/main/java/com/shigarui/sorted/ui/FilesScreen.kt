@@ -627,6 +627,7 @@ fun FilesScreen(
         QuickAccessDialog(
             onQueue = if (queueRows.isEmpty()) null else ({ showQuickAccess = false; showQueue = true }),
             onGameTools = openGameTools,
+            onDuplicates = { showQuickAccess = false; UiRequests.showDuplicates = true },
             onPowerRename = if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
                 !ShizukuBridge.isProtectedAndroidDir(activePane.path)) ({
                 showQuickAccess = false
@@ -764,6 +765,11 @@ fun FilesScreen(
                                 leadingIcon = { Icon(Icons.Filled.SportsEsports, null, tint = Pal.BlueLight) },
                                 label = { Text("Game Tools") },
                                 onClick = { showSortMenu = false; openGameTools() },
+                            )
+                            SortItem(
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = Pal.BlueLight) },
+                                label = { Text("Find duplicates") },
+                                onClick = { showSortMenu = false; UiRequests.showDuplicates = true },
                             )
                             if (activePane.storage == StorageType.LOCAL && !activePane.inArchive &&
                                 !ShizukuBridge.isProtectedAndroidDir(activePane.path)) {

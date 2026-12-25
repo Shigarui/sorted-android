@@ -63,6 +63,7 @@ The export has no passwords, keys or sign-ins, so enter those again. Activity hi
 | **Convert discs on the device** | Create, verify and extract supported CHD v5 images. Choose Fast, High or Maximum with LZMA and keep the original disc files. |
 | **Teach a folder a routine** | Describe a rule in plain English offline, browse for both folders and check the generated rule. Run it on demand, on a schedule or when a download finishes. Sync the rules as readable Markdown. |
 | **Let a small transfer jump the line** | Open the Files queue while a large archive is unpacking. Start a different job, then resume the extraction from its checkpoint. |
+| **Clear out duplicate files** | Find identical files of any type on phone storage, SD cards and USB drives, whatever they are called. Every copy is compared again byte for byte before it goes to the trash, and one always stays. |
 | **Clean up a whole folder by example** | Pick an unwanted tag from a filename and let Sorted match variations. Preview every rename before applying it. |
 | **Make the interface yours** | Navigate with the sticks and buttons, switch to touch at any time and tune 15 theme colors. Generate a contrast-checked palette and undo it in one tap. |
 
