@@ -93,7 +93,7 @@ If you installed a development build signed with a different certificate, export
 
 ### 1. Files, transfers and documents
 
-- **Controller navigation** — Move with the D-pad or left stick. Jump by letter with the right stick in Files. In supported forms, move the right stick left or right to change fields and up or down to scroll.
+- **Controller navigation** — Press the left stick (L3) to shrink the visible header and bottom tabs together. Press again to restore them. Move with the D-pad or left stick. Jump by letter with the right stick in Files. In supported forms, move the right stick left or right to change fields and up or down to scroll.
 - **Expandable transfer queue** — Tap the Files banner or press **Select → Transfer queue**. See progress for each copy, move, ZIP creation, extraction, disc job and installer preparation. Android handles the final install prompt.
 - **Pause, Start now, Resume and Cancel** — Switch at the next safe checkpoint. Resume parked jobs manually. Jobs touching overlapping paths wait for each other. Cancelling one item leaves completed files in place. Pauses live in memory and long network pauses may time out. Game Tools batches have separate controls.
 - **Built-in PDF, TXT and Markdown reader** — Press **A** to open, **L/R** to turn pages, **X/Y** to adjust zoom or text size and **Select** to switch between rendered Markdown and source.

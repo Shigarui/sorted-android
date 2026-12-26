@@ -96,7 +96,9 @@ import com.shigarui.sorted.storage.ShizukuBridge
 import com.shigarui.sorted.ui.ActivityScreen
 import com.shigarui.sorted.ui.BarToggle
 import com.shigarui.sorted.ui.CollapsedBars
-import com.shigarui.sorted.ui.rememberBarCollapsed
+import com.shigarui.sorted.ui.rememberMainBarCollapsed
+import com.shigarui.sorted.ui.VisibleBars
+import com.shigarui.sorted.ui.LocalVisibleBars
 import com.shigarui.sorted.ui.FilesScreen
 import com.shigarui.sorted.ui.GradientBackground
 import com.shigarui.sorted.ui.ManualScreen
@@ -142,7 +144,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             SortedTheme(frosted = App.prefs.frosted) {
                 GradientBackground {
-                    Root()
+                    val bars = remember { VisibleBars() }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalVisibleBars provides bars) {
+                        Root()
+                    }
                 }
             }
         }
@@ -255,7 +260,7 @@ class MainActivity : ComponentActivity() {
         val tab = MainTab.entries.firstOrNull { it.name == tabName } ?: MainTab.FILES
         fun setTab(next: MainTab) { tabName = next.name }
         var showManual by rememberSaveable { mutableStateOf(false) }
-        var tabsCollapsed by rememberBarCollapsed(CollapsedBars.TABS)
+        val visibleBars = LocalVisibleBars.current
         var showStorage by rememberSaveable { mutableStateOf(false) }
 
         // App-scoped panes survive rotation, fold/unfold, and any Activity recreation
@@ -336,7 +341,7 @@ class MainActivity : ComponentActivity() {
         // Handheld controls: who gets controller buttons right now
         val controller = com.shigarui.sorted.ui.Controller
         val filesActive = tab == MainTab.FILES && !drawerState.isOpen && !showManual
-        DisposableEffect(Unit) { onDispose { controller.filesOwner = false; controller.onOtherTab = null } }
+        DisposableEffect(Unit) { onDispose { controller.filesOwner = false; controller.onOtherTab = null; controller.onToggleBars = null } }
         val handleTab: (com.shigarui.sorted.ui.Cmd) -> Boolean = handler@{ cmd ->
             // L2 opens / closes the left panel (Places) from any tab
             if (cmd == com.shigarui.sorted.ui.Cmd.L2 && !showManual) {
@@ -357,6 +362,7 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.SideEffect {
             controller.filesOwner = filesActive
             controller.onOtherTab = handleTab
+            controller.onToggleBars = { !drawerState.isOpen && visibleBars?.toggle() == true }
         }
         BackHandler(enabled = drawerState.isOpen) {
             scope.launch { drawerState.close() }
@@ -647,6 +653,7 @@ class MainActivity : ComponentActivity() {
                         }
                         // Hide bottom NavigationBar while the keyboard is open so focused text fields never get pushed off screen
                         if (!imeVisible) {
+                            var tabsCollapsed by rememberMainBarCollapsed(CollapsedBars.TABS)
                             NavigationBar(
                                 // Pad outside the height limit so gesture / three-button insets never eat into the icons.
                                 modifier = Modifier.background(Pal.NavBar)

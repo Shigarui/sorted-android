@@ -64,7 +64,7 @@ fun RulesScreen() {
     val bookmarks by App.repo.bookmarksFlow.collectAsState(initial = emptyList())
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Rules, 1 = Folder Toggles
-    var collapsed by rememberBarCollapsed(CollapsedBars.RULES)
+    var collapsed by rememberMainBarCollapsed(CollapsedBars.RULES)
     var editingRule by remember { mutableStateOf<Pair<SortRuleEntity, Boolean>?>(null) }
     var deleteRule by remember { mutableStateOf<SortRuleEntity?>(null) }
     var dryRunPreview by remember { mutableStateOf<ExecutionSummary?>(null) }

@@ -177,7 +177,8 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Collapse headers and footers for more scrolling space",
-                    "Tap the up arrow in Files, Rules, Updates, the Manual or Game Tools to shrink the header. Tap the down arrow in the same place to bring the tools back. In Files this affects both panes. Paths, search, selections and transfers stay visible. You can also use R2 → Collapse file headers.\n\n" +
+                    "Press the left stick (L3) to shrink the visible header and bottom tabs together. Press again to restore both. If only one is shrunk, L3 shrinks the other first. Game Tools has its own L3 toggle.\n\n" +
+                        "Tap the up arrow in Files, Rules, Updates, the Manual or Game Tools to shrink the header. Tap the down arrow in the same place to bring the tools back. In Files this affects both panes. Paths, search, selections and transfers stay visible. You can also use R2 → Collapse file headers.\n\n" +
                         "On phones, tap the down arrow beside Updates to shrink the bottom tabs to icons. Tap the up arrow there to restore the labels. Wide screens keep the side rail.\n\n" +
                         "In the PDF, text or Markdown reader, tap the bottom arrow or press the left stick (L3) to switch between full controls and one row with Close and page controls.\n\n" +
                         "Sorted remembers each choice, so a bar you collapsed stays collapsed after you close and reopen the app.",
@@ -662,7 +663,7 @@ object ManualContent {
 @Composable
 fun ManualScreen(onClose: () -> Unit) {
     val ctx = LocalContext.current
-    var collapsed by rememberBarCollapsed(CollapsedBars.MANUAL)
+    var collapsed by rememberMainBarCollapsed(CollapsedBars.MANUAL)
     var query by remember { mutableStateOf("") }
     var expandedIds by remember { mutableStateOf(setOf(ManualContent.sections.first().id)) }
     val visibleSections = remember(query) { ManualContent.filterSections(query) }

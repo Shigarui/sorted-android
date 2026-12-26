@@ -215,6 +215,7 @@ fun ControllerGuideDialog(onDismiss: () -> Unit) {
         "B" to "Close search, clear marks, then up one folder",
         "X" to "Mark / unmark without opening",
         "Y" to "Actions for this file, or for everything marked",
+        "L3" to "Press the left stick to shrink or restore the header and bottom tabs",
         "Select / Start" to "Quick access: Create folder, Game Tools, search, tabs, Exit Sorted",
         "In menus and dialogs" to "D-pad moves, A picks, B closes",
     )
@@ -265,7 +266,7 @@ fun ButtonTesterDialog(onDismiss: () -> Unit) {
             ) {
                 Text(last, color = Pal.Gold, style = MaterialTheme.typography.titleMedium)
                 Text("Seen: " + seen.joinToString(", ").ifEmpty { "nothing yet" }, color = Pal.Text, fontSize = 12.sp)
-                Text("Nothing happens while testing. Press Select (or Start) or tap Finish to leave. Sticks and analog triggers aren't shown here.", fontSize = 11.sp, color = Pal.Silver)
+                Text("Nothing happens while testing. Press Select (or Start) or tap Finish to leave. Stick movement and analog triggers aren't shown here.", fontSize = 11.sp, color = Pal.Silver)
             }
             FocusOnOpen(fr)
         },

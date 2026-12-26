@@ -18,7 +18,7 @@ enum class Cmd(val label: String) {
     LETTER_UP("Previous letter"), LETTER_DOWN("Next letter"),
     A("A"), B("B"), X("X"), Y("Y"), L("L"), R("R"),
     /** L2 / R2: the left panel (Places) and the right panel (Sort & folder tools). */
-    L2("L2"), R2("R2"), SELECT("Select"),
+    L2("L2"), R2("R2"), SELECT("Select"), L3("L3 - Toggle bars"),
 }
 
 /**
@@ -43,6 +43,9 @@ object Controller {
     /** Send feedback → Capture a screen is waiting: Select / Start takes the capture instead of opening the menu. */
     @Volatile var onCapture: (() -> Unit)? = null
 
+    /** Only the bars in the foreground activity participate. Dialogs receive their own keys. */
+    var onToggleBars: (() -> Boolean)? = null
+
     /** Shows hints: auto (after controller input), always, off. */
     val hintsVisible: Boolean get() = when (App.prefs.controllerHints) {
         "always" -> true
@@ -61,6 +64,7 @@ object Controller {
         KeyEvent.KEYCODE_BUTTON_B -> if (swapAB) Cmd.A else Cmd.B
         KeyEvent.KEYCODE_BUTTON_X -> if (swapXY) Cmd.Y else Cmd.X
         KeyEvent.KEYCODE_BUTTON_Y -> if (swapXY) Cmd.X else Cmd.Y
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> Cmd.L3
         KeyEvent.KEYCODE_BUTTON_L1 -> Cmd.L
         KeyEvent.KEYCODE_BUTTON_R1 -> Cmd.R
         KeyEvent.KEYCODE_BUTTON_L2 -> Cmd.L2
@@ -106,6 +110,7 @@ object Controller {
     /** Files gets everything while it's in front; otherwise the tab / drawer handler decides. */
     internal fun send(cmd: Cmd): Boolean {
         inUse = true
+        if (cmd == Cmd.L3) return onToggleBars?.invoke() == true
         if (cmd == Cmd.SELECT) onCapture?.let { it(); return true }
         return if (filesOwner) { _commands.tryEmit(cmd); true } else onOtherTab?.invoke(cmd) == true
     }

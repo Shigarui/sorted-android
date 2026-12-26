@@ -25,6 +25,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +76,31 @@ private class PersistedBarState(private val key: String) : MutableState<Boolean>
 /** Collapsed state for a static bar that survives rotation and app restarts (stored in [com.shigarui.sorted.Prefs]). */
 @Composable
 internal fun rememberBarCollapsed(key: String): MutableState<Boolean> = remember(key) { PersistedBarState(key) }
+
+/** The main window registers only the controls it actually displays, including after folding. */
+internal class VisibleBars {
+    val states = mutableListOf<MutableState<Boolean>>()
+
+    fun toggle(): Boolean {
+        if (states.isEmpty()) return false
+        val collapse = states.any { !it.value }
+        states.forEach { if (it.value != collapse) it.value = collapse }
+        return true
+    }
+}
+
+internal val LocalVisibleBars = staticCompositionLocalOf<VisibleBars?> { null }
+
+@Composable
+internal fun rememberMainBarCollapsed(key: String): MutableState<Boolean> {
+    val state = rememberBarCollapsed(key)
+    val bars = LocalVisibleBars.current
+    DisposableEffect(bars, state) {
+        bars?.states?.add(state)
+        onDispose { bars?.states?.remove(state) }
+    }
+    return state
+}
 
 /** Point toward the edge to collapse, back toward the content to restore. */
 @Composable

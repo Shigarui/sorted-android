@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.shigarui.sorted.App
@@ -125,7 +126,12 @@ fun GameToolsDialog(folder: String, onDisc: (File) -> Unit, onDismiss: () -> Uni
     Dialog(onDismissRequest = { if (tool == null) onDismiss() else tool = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         FullScreenDialogWindow()
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = if (collapsed) 0.dp else 12.dp)
+            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (key.keyCode != android.view.KeyEvent.KEYCODE_BUTTON_THUMBL) return@onPreviewKeyEvent false
+                if (key.action == android.view.KeyEvent.ACTION_DOWN && key.repeatCount == 0) collapsed = !collapsed
+                true
+            }.safeDrawingPadding().padding(horizontal = 12.dp, vertical = if (collapsed) 0.dp else 12.dp)
                 .clip(RoundedCornerShape(16.dp)).background(Pal.Sheet).padding(horizontal = 14.dp, vertical = if (collapsed) 0.dp else 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @Composable
 internal fun UpdatesTab() {
     var managing by rememberSaveable { mutableStateOf(false) }
-    var collapsed by rememberBarCollapsed(CollapsedBars.UPDATES)
+    var collapsed by rememberMainBarCollapsed(CollapsedBars.UPDATES)
     BackHandler(managing) { managing = false }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = if (collapsed) 0.dp else 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

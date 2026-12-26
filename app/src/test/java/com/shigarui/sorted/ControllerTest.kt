@@ -12,6 +12,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControllerTest {
+    @Test fun leftStickClickTogglesVisibleBarsWithoutTakingQuickAccess() {
+        assertEquals(Cmd.L3, Controller.map(KeyEvent.KEYCODE_BUTTON_THUMBL, true, true))
+        assertEquals(Cmd.SELECT, Controller.map(KeyEvent.KEYCODE_BUTTON_SELECT))
+        assertNull(Controller.map(KeyEvent.KEYCODE_BUTTON_THUMBR))
+        val bars = com.shigarui.sorted.ui.VisibleBars()
+        val header = androidx.compose.runtime.mutableStateOf(false)
+        val tabs = androidx.compose.runtime.mutableStateOf(true)
+        val previous = Controller.onToggleBars
+        val inUse = Controller.inUse
+        try {
+            Controller.onToggleBars = bars::toggle
+            assertTrue(!Controller.send(Cmd.L3))
+            bars.states.addAll(listOf(header, tabs))
+            assertTrue(Controller.send(Cmd.L3))
+            assertTrue(header.value && tabs.value)
+            Controller.send(Cmd.L3)
+            assertTrue(!header.value && !tabs.value)
+            Controller.send(Cmd.L3)
+            assertTrue(header.value && tabs.value)
+            bars.states.remove(tabs) // Wide screen or keyboard open
+            Controller.send(Cmd.L3)
+            assertTrue(!header.value && tabs.value)
+        } finally {
+            Controller.onToggleBars = previous
+            Controller.inUse = inUse
+        }
+    }
+
     @Test fun buttonsMapAndSwap() {
         assertEquals(Cmd.A, Controller.map(KeyEvent.KEYCODE_BUTTON_A))
         assertEquals(Cmd.B, Controller.map(KeyEvent.KEYCODE_BUTTON_B))
