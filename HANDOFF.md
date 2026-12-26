@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.55 (128)** adds scheduled and manual one-way sync, two-way sync and Move tree for local folders. 585 JVM tests passed. Debug APK in Drive Apps, not installed or published.
+- **Sorted 1.0.55 (128)** adds local folder sync. Drive Apps now has the publisher-signed R8 APK, replacing the incompatible debug build. Not installed or published.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -87,6 +87,11 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2026-12-26 - Replace the Sorted 1.0.55 debug APK with a publisher-signed R8 update
+- Same app code b1079ff, version 128. The original debug certificate differed from 1.0.54. Use build.ps1 -Test -Release and sign externally with the publisher certificate before copying future updates into Drive Apps. Never substitute a debug APK under the update filename.
+- Test task passed (585 tests, up to date), R8 9.5.0 minification succeeded. Verified package, version, non-debuggable status, zip alignment and signature matching 1.0.53 and 1.0.54. Drive Apps/Sorted-1.0.55.apk SHA-256 0677111454A89B75B0711010357146F410811AFE06946EDF5E4E5B6802389036.
+- Shared phone line found 1.0.54 on RG DDS. Idle not confirmed, so no install or launch test. Public release still requires approval.
+
 ### 2026-12-26 - Add local folder sync rules in Sorted 1.0.55
 - Rules support phone, SD and USB folders with existing filters, priority, toggles, Dry Run and Activity. FolderSync uses the Room copy receipts for the last agreed content and verifies staged writes. No delete propagation. Conflicts keep both files. Move tree never overwrites. No new dependencies or schema changes.
 - JSON and Markdown backups mark sync match modes so older readers skip rather than fall back to Move. Baselines are device-local. Scheduled passes retry by rescanning, not by replaying a stale transfer.
