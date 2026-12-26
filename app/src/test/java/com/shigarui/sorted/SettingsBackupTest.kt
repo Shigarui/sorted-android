@@ -27,6 +27,21 @@ class SettingsBackupTest {
         minSizeBytes = 10, maxSizeBytes = 20, includeSubfolders = true,
     )
 
+    @Test fun syncBackupRoundTripsAndLegacyReadersSkipInsteadOfMoving() {
+        for (action in RuleAction.entries.filter { it.isSync }) {
+            val sync = rule.copy(action = action.name, triggerMode = "SCHEDULED")
+            val json = SettingsBackup.render(sample().copy(rules = listOf(sync)))
+            val md = com.shigarui.sorted.data.RulesMarkdownSync.render(listOf(sync), emptyList())
+            assertTrue(json.contains("SYNC:EXTENSIONS") && md.contains("SYNC:EXTENSIONS"))
+            assertNull(com.shigarui.sorted.data.MatchMode.parseOrNull(sync.backupMatchMode()))
+            assertEquals(sync, SettingsBackup.parse(json).rules.single())
+            val restored = com.shigarui.sorted.data.RulesMarkdownSync.parse(md).rules.single()
+            assertEquals(action, restored.ruleAction)
+            assertEquals(sync.matchMode, restored.matchMode)
+            assertTrue(SettingsBackup.parse(json.replace(action.name, "UNKNOWN")).rules.isEmpty())
+        }
+    }
+
     private fun sample() = BackupData(
         appVersion = "0.9.11", createdAt = 1_700_000_000_000L,
         prefs = mapOf("show_hidden" to true, "schedule_minutes" to 90, "game_regions" to "USA, Europe"),

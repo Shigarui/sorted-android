@@ -55,8 +55,14 @@ object RuleMatcher {
     /** One snapshot per run. A rule edit or a folder toggle takes effect on the next run. */
     internal fun prepare(rules: List<SortRuleEntity>, folderConfigs: Map<String, FolderSortConfigEntity>) =
         rules.filter { it.enabled && it.hasSupportedMode && RuleSafety.problem(it) == null &&
-            isFolderAutoSortEnabled(it.srcStorage, it.sourcePath, folderConfigs) }
+            isFolderAutoSortEnabled(it.srcStorage, it.sourcePath, folderConfigs) &&
+            (it.ruleAction != RuleAction.SYNC_TWO || isFolderAutoSortEnabled(it.dstStorage, it.destPath, folderConfigs)) }
             .sortedWith(compareBy<SortRuleEntity> { it.priority }.thenBy { it.createdAt })
+            .flatMap { r ->
+                if (r.ruleAction != RuleAction.SYNC_TWO) listOf(r)
+                else listOf(r, r.copy(sourcePath = r.destPath, sourceLabel = r.destLabel,
+                    destPath = r.sourcePath, destLabel = r.sourceLabel))
+            }
             .map(::PreparedRule)
 
     internal fun firstPreparedMatch(file: FileEntry, rules: List<PreparedRule>, nowMs: Long): SortRuleEntity? {
@@ -79,6 +85,7 @@ object RuleMatcher {
         if (rule.maxSizeBytes > 0L && file.size > rule.maxSizeBytes) return false
         if (!oldEnough(file, rule.olderThanHours, nowMs)) return false
         when (rule.ruleAction) {
+            RuleAction.SYNC_ONE, RuleAction.SYNC_TWO, RuleAction.SYNC_MOVE,
             RuleAction.MOVE, RuleAction.COPY -> if (sameFolder(file, rule)) return false
             RuleAction.EXTRACT -> if (!isExtractableArchive(file.name)) return false
             RuleAction.DELETE -> {}

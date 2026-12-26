@@ -32,7 +32,18 @@ object RuleSafety {
 
     /** Why this rule may not be saved or run, or null when it's fine. */
     fun problem(rule: SortRuleEntity): String? =
-        if ((rule.dstStorage == StorageType.SAF && rule.ruleAction.needsDestination &&
+        if (rule.ruleAction.isSync) {
+            when {
+                rule.srcStorage != StorageType.LOCAL || rule.dstStorage != StorageType.LOCAL ->
+                    "Sync needs two local folders (phone, SD or USB)."
+                listOf(rule.sourcePath, rule.destPath).any {
+                    !java.io.File(it.trim()).isAbsolute || ".." in it.split('/') || isStorageRoot(StorageType.LOCAL, it)
+                } -> "Choose two folders inside a drive, not a drive root."
+                FolderSync.overlap(rule.sourcePath.trim(), rule.destPath.trim()) ->
+                    "Sync folders must be separate, not inside each other."
+                else -> null
+            }
+        } else if ((rule.dstStorage == StorageType.SAF && rule.ruleAction.needsDestination &&
                 (rule.srcStorage != StorageType.LOCAL || rule.ruleAction == RuleAction.SORT_GAMES)) ||
             (rule.srcStorage == StorageType.SAF && rule.ruleAction in setOf(RuleAction.EXTRACT, RuleAction.SORT_GAMES))) {
             "Choose a local folder or connection for this rule. Android document folders cannot perform this operation."

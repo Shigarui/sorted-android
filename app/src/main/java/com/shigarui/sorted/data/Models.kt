@@ -41,6 +41,10 @@ enum class MatchMode(val label: String) {
             if (raw.isBlank()) return EXTENSIONS
             return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
         }
+
+        // Older apps skip unknown match modes but interpret unknown actions as MOVE.
+        fun fromBackup(raw: String, action: RuleAction): MatchMode? =
+            parseOrNull(if (action.isSync) raw.removePrefix("SYNC:") else raw)
     }
 }
 
@@ -55,7 +59,12 @@ enum class RuleAction(val label: String) {
     EXTRACT("Extract"),
 
     /** Moves games into `destination/<console folder>` (snes, psx, gba…); a .cue moves with its tracks. */
-    SORT_GAMES("Sort games");
+    SORT_GAMES("Sort games"),
+    SYNC_ONE("One-way sync"),
+    SYNC_TWO("Two-way sync"),
+    SYNC_MOVE("Move tree");
+
+    val isSync: Boolean get() = this == SYNC_ONE || this == SYNC_TWO || this == SYNC_MOVE
 
     val needsDestination: Boolean get() = this != DELETE
 
@@ -140,6 +149,7 @@ data class SortRuleEntity(
     /** False for rules saved with a match mode that no longer exists (they must never run). */
     val hasSupportedMode: Boolean get() = MatchMode.parseOrNull(matchMode) != null
     val ruleAction: RuleAction get() = RuleAction.parse(action)
+    fun backupMatchMode() = if (ruleAction.isSync) "SYNC:$matchMode" else matchMode
     val conflict: ConflictPolicy get() = ConflictPolicy.parse(conflictPolicy)
     val trigger: TriggerMode get() = TriggerMode.parse(triggerMode)
 

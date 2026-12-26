@@ -24,6 +24,105 @@ import org.junit.Test
 import java.io.IOException
 
 class RuleExecutorTest {
+    @get:org.junit.Rule val temp = org.junit.rules.TemporaryFolder()
+
+    private inner class SyncFixture(action: RuleAction) {
+        val a = temp.newFolder("left")
+        val b = temp.newFolder("right")
+        val rule = SortRuleEntity(name = "Sync", sourcePath = a.invariantSeparatorsPath, destPath = b.invariantSeparatorsPath,
+            action = action.name, matchPattern = "txt", includeSubfolders = true, triggerMode = TriggerMode.SCHEDULED.name)
+        val sink = FakeSink(mutableListOf(rule))
+        suspend fun pass(preview: Boolean = false): com.shigarui.sorted.rules.ExecutionSummary {
+            val backend = FakeBackend()
+            for (dir in listOf(a, b)) {
+                backend.filesByFolder[dir.invariantSeparatorsPath] = dir.walkTopDown().filter { it.isFile }.map {
+                    FileEntry(StorageType.LOCAL, it.invariantSeparatorsPath, it.name, false, it.length(), it.lastModified())
+                }.toMutableList()
+            }
+            return RuleExecutor(backend, sink).runAll(setOf(TriggerMode.SCHEDULED), dryRun = preview)
+        }
+    }
+
+    @Test fun oneWayPreservesPathsAndProtectsDestinationEdits() = runTest {
+        with(SyncFixture(RuleAction.SYNC_ONE)) {
+            val src = a.resolve("nested/note.txt").apply { requireNotNull(parentFile).mkdirs(); writeText("abc") }
+            val dst = b.resolve("nested/note.txt")
+            a.resolve("ignore.png").writeText("skip")
+            b.resolve("extra.txt").writeText("keep")
+            assertEquals(1, pass(true).planned.size)
+            assertTrue(!dst.exists() && !a.resolve("extra.txt").exists())
+            assertEquals(1, pass().copiedCount)
+            assertEquals("abc", dst.readText())
+            assertEquals(0, pass().copiedCount)
+            val stamp = src.lastModified()
+            src.writeText("xyz")
+            src.setLastModified(stamp)
+            assertEquals(1, pass().copiedCount)
+            assertEquals("xyz", dst.readText())
+            dst.writeText("independent")
+            assertEquals(1, pass().skippedCount)
+            assertEquals("independent", dst.readText())
+            assertTrue(!b.resolve("ignore.png").exists() && !a.resolve("extra.txt").exists())
+        }
+    }
+
+    @Test fun twoWayTracksBothSidesAcrossRestartsWithoutPropagatingDeletes() = runTest {
+        with(SyncFixture(RuleAction.SYNC_TWO)) {
+            val left = a.resolve("x.txt")
+            val right = b.resolve("x.txt").apply { writeText("right") }
+            a.resolve("y.txt").writeText("left")
+            assertEquals(2, pass().copiedCount)
+            assertEquals("left", b.resolve("y.txt").readText())
+            left.writeText("updated")
+            assertEquals(1, pass().copiedCount)
+            assertEquals("updated", right.readText())
+            right.writeText("reverse")
+            assertEquals(1, pass(true).planned.size)
+            assertEquals("updated", left.readText())
+            assertEquals(1, pass().copiedCount)
+            assertEquals("reverse", left.readText())
+            left.delete()
+            assertEquals(1, pass().copiedCount)
+            left.writeText("mine")
+            right.writeText("theirs")
+            assertEquals(0, pass().copiedCount)
+            assertEquals("mine", left.readText())
+            assertEquals("theirs", right.readText())
+            assertEquals(1, sink.audits.count { it.detail.contains("conflict") })
+        }
+    }
+
+    @Test fun syncMoveVerifiesAndNeverReplacesAnOccupiedName() = runTest {
+        with(SyncFixture(RuleAction.SYNC_MOVE)) {
+            val src = a.resolve("sub/x.txt").apply { requireNotNull(parentFile).mkdirs(); writeText("new") }
+            val dst = b.resolve("sub/x.txt")
+            b.resolve("sub").writeText("block folder creation")
+            assertEquals(1, pass().failedCount)
+            assertEquals("new", src.readText())
+            b.resolve("sub").delete()
+            assertEquals(1, pass().movedCount)
+            assertTrue(!src.exists())
+            assertEquals("new", dst.readText())
+            src.writeText("other")
+            assertEquals(1, pass().skippedCount)
+            assertEquals("other", src.readText())
+            assertEquals("new", dst.readText())
+        }
+    }
+
+    @Test fun syncRejectsOverlapsAndHonorsDisabledSecondFolder() = runTest {
+        with(SyncFixture(RuleAction.SYNC_TWO)) {
+            a.resolve("x.txt").writeText("x")
+            sink.rules[0] = rule.copy(destPath = rule.sourcePath + "/nested")
+            assertEquals(0, pass().scannedFiles)
+            sink.rules[0] = rule
+            sink.configs += FolderSortConfigEntity(SortRuleEntity.folderKeyOf(StorageType.LOCAL, rule.destPath),
+                "LOCAL", rule.destPath, "right", autoSortEnabled = false)
+            assertEquals(0, pass().scannedFiles)
+            assertTrue(!b.resolve("x.txt").exists())
+        }
+    }
+
     @Test fun repeatedFailuresCollapseAndSuccessClearsQueue() = runTest {
         val rule = SortRuleEntity(name = "Recurring", sourcePath = "/in", matchPattern = "*", destPath = "/out")
         val file = FileEntry(StorageType.LOCAL, "/in/file.txt", "file.txt", false, 10, 20)

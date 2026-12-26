@@ -245,6 +245,10 @@ object ManualContent {
                     "Match files by extensions, categories (Images, Video, Audio, Docs, Archives, APKs), name glob (e.g. invoice_*.pdf), regex, or min/max size. Reorder rules in the Rules tab—the first matching rule wins. Choose Move or Copy and Rename (1), Skip, or Overwrite on conflicts. Use Dry-Run to preview before moving anything.",
                 ),
                 ManualEntry(
+                    "Automatic Folder Sync",
+                    "In Rules, choose two separate local folders on phone, SD or USB. Pick Scheduled and enable the rule schedule in Settings, or choose Manual. Use * for all files or filter as usual. Include subfolders keeps relative paths. Try Dry Run first. One-way sync copies new files and source edits. Two-way sync also brings back files and edits from the other side. Neither propagates deletions: a missing copy can return. If versions already differ on first run or both sides changed, Sorted skips the conflict. Compare them and make both copies identical to resume. Move tree verifies each copy before removing its source and skips occupied names. Sync compares file contents, so large folders may take time. After restoring rules, run once with identical copies to establish the baseline.",
+                ),
+                ManualEntry(
                     "Delete Rules (Clean-Up)",
                     "Pick the Delete action to remove matching files. On phone storage they go to Sorted's trash for 30 days (if Use trash is on). Google Drive and OneDrive use their own trash; elsewhere they're deleted for good. Examples: Extensions 'zip' + Delete = all zip files; any match + 'older than 30 Days' + Delete = files older than 30 days. Delete rules only ever remove files, never folders. Age uses the last-modified time, so age rules act on Scheduled or Manual runs. Always try Dry Run first.",
                 ),

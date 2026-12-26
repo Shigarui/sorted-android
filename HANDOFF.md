@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.54 (127)** adds L3 to shrink or restore the visible header and bottom tabs together. Signed APK in Drive Apps and installed on the RG DDS. Public release awaiting approval.
+- **Sorted 1.0.55 (128)** adds scheduled and manual one-way sync, two-way sync and Move tree for local folders. 585 JVM tests passed. Debug APK in Drive Apps, not installed or published.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -87,6 +87,11 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2026-12-26 - Add local folder sync rules in Sorted 1.0.55
+- Rules support phone, SD and USB folders with existing filters, priority, toggles, Dry Run and Activity. FolderSync uses the Room copy receipts for the last agreed content and verifies staged writes. No delete propagation. Conflicts keep both files. Move tree never overwrites. No new dependencies or schema changes.
+- JSON and Markdown backups mark sync match modes so older readers skip rather than fall back to Move. Baselines are device-local. Scheduled passes retry by rescanning, not by replaying a stale transfer.
+- Full build.ps1 -Test: 585 passed, including 5 new tests using temporary files and backup round trips. Debug build copied and verified as Drive Apps/Sorted-1.0.55.apk (SHA-256 B7CC1A6C66DBC9A7D15A363D89A09823A3BCFBEF25DF65CF164BEB01EAD62161). Not publisher-signed. No device install or Android background timing test. Next: verify phone-to-SD scheduling on hardware before a publisher-signed build. Public release requires approval.
+
 ### 2026-12-26 - Toggle visible bars with L3 in Sorted 1.0.54
 - Files, Rules, Updates and the Manual share the shortcut with the bottom tabs. Only visible bars participate. A mixed pair collapses first. The side rail stays put. Game Tools handles L3 locally like the reader. R3 remains free in Files. Individual arrows and existing saved settings still work.
 - Updated the controller guide, button tester, Manual and README. All 580 JVM tests passed. R8 build signed with the same certificate as 1.0.53. Verified Drive Apps copy Sorted-1.0.54.apk (SHA-256 BEBCD45BBDF3E1928312D6BA122B1D54E3F9CD34E2BE3EA30227BC29E5141AF1).

@@ -130,7 +130,7 @@ fun RuleEditorDialog(
     val olderThanHours = (ageText.toIntOrNull() ?: 0).coerceIn(0, 100_000) * (if (ageInDays) 24 else 1)
     val regexProblem = if (matchMode == MatchMode.REGEX) RuleMatcher.regexError(matchPattern.trim()) else null
     val safetyProblem = RuleSafety.problem(
-        initial.copy(action = action.name, includeSubfolders = includeSubfolders, destType = dstType.name, sourceType = srcType.name, sourcePath = srcPath)
+        initial.copy(action = action.name, includeSubfolders = includeSubfolders, destType = dstType.name, destPath = dstPath, sourceType = srcType.name, sourcePath = srcPath)
     )
     val canSave = name.isNotBlank() && srcPath.isNotBlank() &&
         (dstPath.isNotBlank() || !action.needsDestination) &&
@@ -360,6 +360,7 @@ fun RuleEditorDialog(
                 // --- THEN (Action + Destination)
                 Text(
                     when (action) {
+                        RuleAction.SYNC_ONE, RuleAction.SYNC_TWO, RuleAction.SYNC_MOVE -> "THEN ${action.label}"
                         RuleAction.DELETE -> "THEN delete"
                         RuleAction.EXTRACT -> "THEN extract to"
                         RuleAction.SORT_GAMES -> "THEN sort games into console folders under"
@@ -374,6 +375,9 @@ fun RuleEditorDialog(
                             selected = action == a,
                             onClick = {
                                 action = a
+                                if (a.isSync) {
+                                    if (trigger == TriggerMode.INSTANT) trigger = TriggerMode.SCHEDULED
+                                }
                                 if (a == RuleAction.COPY) conflict = ConflictPolicy.SKIP
                                 if (a == RuleAction.SORT_GAMES) {
                                     if (matchMode == MatchMode.EXTENSIONS && matchPattern == "pdf") matchPattern = "*"
@@ -396,6 +400,14 @@ fun RuleEditorDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = Pal.Coral,
                     )
+                }
+                if (action.isSync) {
+                    Text(when (action) {
+                        RuleAction.SYNC_MOVE -> "Move matching files after verifying each copy. Existing names stay untouched."
+                        RuleAction.SYNC_TWO -> "Copy new files and edits both ways. A deleted file returns from the other side. Conflicting edits stay separate."
+                        else -> "Copy new files and source edits to the destination. Keep destination edits and extra files."
+                    } + " Local folders only. Turn on subfolders to preserve the tree. Use * for all files.",
+                        style = MaterialTheme.typography.bodySmall, color = Pal.Gold)
                 }
                 safetyProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Pal.Coral) }
                 if (action == RuleAction.DELETE) {
@@ -488,7 +500,7 @@ fun RuleEditorDialog(
                 // --- Trigger, Conflict & Priority
                 Text("When to run", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TriggerMode.entries.forEach { t ->
+                    TriggerMode.entries.filterNot { action.isSync && it == TriggerMode.INSTANT }.forEach { t ->
                         FilterChip(selected = trigger == t, onClick = { trigger = t }, label = { Text(t.label) })
                     }
                 }
@@ -507,7 +519,7 @@ fun RuleEditorDialog(
                             label = { Text("Overwrite") },
                         )
                     }
-                } else if (action != RuleAction.DELETE) {
+                } else if (action != RuleAction.DELETE && !action.isSync) {
                     Text("If file already exists", style = MaterialTheme.typography.labelMedium)
                     if (action == RuleAction.COPY && conflict == ConflictPolicy.RENAME) Text("Rename keeps a new copy after each change. Choose Skip to keep only the first copy.", color = Pal.Gold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -557,8 +569,8 @@ fun RuleEditorDialog(
                         destType = if (keepDest) dstType.name else srcType.name,
                         destPath = if (keepDest) SortRuleEntity.normalizeKeyPath(dstType, dstPath) else "",
                         destLabel = if (keepDest) FilePaths.name(dstPath).ifBlank { "/" } else "",
-                        conflictPolicy = conflict.name,
-                        triggerMode = trigger.name,
+                        conflictPolicy = if (action.isSync) ConflictPolicy.SKIP.name else conflict.name,
+                        triggerMode = if (action.isSync && trigger == TriggerMode.INSTANT) TriggerMode.SCHEDULED.name else trigger.name,
                         updatedAt = System.currentTimeMillis(),
                     )
                     onSave(saved)

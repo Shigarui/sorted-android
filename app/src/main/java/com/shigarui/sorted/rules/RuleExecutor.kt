@@ -35,7 +35,8 @@ data class ExecutionSummary(
     val planned: List<PlannedAction> = emptyList(),
 ) {
     fun shortText(): String = if (dryRun) {
-        "Dry run: $matchedCount match(es) across $scannedFiles file(s)"
+        "Dry run: $matchedCount match(es) across $scannedFiles file(s)" +
+            (if (skippedCount > 0 || failedCount > 0) ". $skippedCount skipped, $failedCount failed. See Activity." else "")
     } else {
         val done = movedCount + copiedCount
         buildString {
@@ -43,7 +44,7 @@ data class ExecutionSummary(
             if (extractedCount > 0) append(", $extractedCount extracted")
             if (deletedCount > 0) append(", $deletedCount deleted")
             if (skippedCount > 0) append(", $skippedCount skipped")
-            if (failedCount > 0) append(", $failedCount failed (queued)")
+            if (failedCount > 0) append(", $failedCount failed")
         }
     }
 }
@@ -129,7 +130,9 @@ class RuleExecutor(
             .filter { r ->
                 r.enabled &&
                     (triggerFilter == null || r.trigger in triggerFilter) &&
-                    (onlyFolderKey == null || r.folderKey() == onlyFolderKey) &&
+                    (onlyFolderKey == null || r.folderKey() == onlyFolderKey ||
+                        (r.ruleAction == RuleAction.SYNC_TWO &&
+                            SortRuleEntity.folderKeyOf(r.dstStorage, r.destPath) == onlyFolderKey)) &&
                     (onlyRuleId == null || r.id == onlyRuleId)
             }
             .filter { r ->
@@ -152,6 +155,7 @@ class RuleExecutor(
 
         val nowMs = System.currentTimeMillis()
         val seenFilePaths = HashSet<String>()
+        val checkedPairs = HashSet<Pair<String, String>>()
         var scanned = 0
         var matched = 0
         var moved = 0
@@ -200,6 +204,38 @@ class RuleExecutor(
                     val failure = pending.firstOrNull { it.ruleId == winningRule.id && it.sourcePath == file.path }
                     if (failure != null && (failure.retryCount >= 8 ||
                         nowMs - failure.lastAttemptAt < (60000L shl failure.retryCount.coerceIn(0, 7)))) continue
+                }
+                if (winningRule.ruleAction.isSync) {
+                    val pair = if (winningRule.ruleAction == RuleAction.SYNC_TWO)
+                        winningRule.id to (RuleMatcher.relativePath(file, winningRule) ?: continue) else null
+                    if (pair != null && pair in checkedPairs) continue
+                    val result = try {
+                        FolderSync.run(winningRule, file, sink, dryRun, isHeldBack)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        FolderSync.Result(AuditStatus.FAILED, winningRule.destPath,
+                            "Sync failed: ${e.message}. Check folders and run again.")
+                    }
+                    // Only revisit this pair if the other side changed and still needs its filters checked.
+                    if (pair != null && !result.needsReverse) checkedPairs.add(pair)
+                    if (result.detail.isNotEmpty()) {
+                        log(audit(winningRule, file, result.status, result.target, result.detail))
+                    }
+                    when (result.status) {
+                        AuditStatus.SKIPPED -> { if (result.detail.isNotEmpty()) skipped++; continue }
+                        AuditStatus.FAILED -> { failed++; continue }
+                        AuditStatus.MOVED -> moved++
+                        AuditStatus.COPIED -> copied++
+                        else -> Unit
+                    }
+                    matched++
+                    planned += PlannedAction(winningRule, file, FilePaths.parent(result.target))
+                    if (!dryRun) {
+                        recent[result.target] = System.currentTimeMillis() + 15000
+                        if (recent.size > 4096) recent.remove(recent.keys.first())
+                        perRuleHits[winningRule.id] = (perRuleHits[winningRule.id] ?: 0) + 1
+                    }
+                    continue
                 }
                 matched++
                 planned += PlannedAction(winningRule, file, winningRule.destPath)
@@ -273,7 +309,7 @@ class RuleExecutor(
         recent.entries.removeAll { it.value < System.currentTimeMillis() }
         if (file.path in recent.keys) return null
         if (file.isDir || RuleMatcher.isTemporaryDownload(file.name) || isHeldBack(file.path)) return null
-        val rules = sink.getRules().filter { it.enabled && it.trigger == TriggerMode.INSTANT && !waitsForDrive(it) }
+        val rules = sink.getRules().filter { it.enabled && !it.ruleAction.isSync && it.trigger == TriggerMode.INSTANT && !waitsForDrive(it) }
         val configs = sink.getFolderConfigs().associateBy { it.folderKey }
         if (file.storage == StorageType.LOCAL && rules.any { it.ruleAction == RuleAction.SORT_GAMES &&
                 it.sourcePath.trimEnd('/') == FilePaths.parent(file.path) } &&
@@ -311,6 +347,7 @@ class RuleExecutor(
         )
 
     private suspend fun executeSingle(rule: SortRuleEntity, file: FileEntry): AuditStatus = when (rule.ruleAction) {
+        RuleAction.SYNC_ONE, RuleAction.SYNC_TWO, RuleAction.SYNC_MOVE -> error("Sync needs a folder pass")
         RuleAction.DELETE -> executeDelete(rule, file)
         RuleAction.EXTRACT -> executeExtract(rule, file)
         RuleAction.SORT_GAMES -> executeSortGame(rule, file)

@@ -120,7 +120,7 @@ object SettingsBackup {
         .put("id", r.id).put("name", r.name).put("priority", r.priority).put("enabled", r.enabled)
         .put("sourceType", r.sourceType).put("sourcePath", r.sourcePath).put("sourceLabel", r.sourceLabel)
         .put("includeSubfolders", r.includeSubfolders)
-        .put("matchMode", r.matchMode).put("matchPattern", r.matchPattern)
+        .put("matchMode", r.backupMatchMode()).put("matchPattern", r.matchPattern)
         .put("minSizeBytes", r.minSizeBytes).put("maxSizeBytes", r.maxSizeBytes)
         .put("action", r.action)
         .put("destType", r.destType).put("destPath", r.destPath).put("destLabel", r.destLabel)
@@ -201,7 +201,8 @@ object SettingsBackup {
 
     private fun ruleFrom(o: JSONObject): SortRuleEntity? {
         val id = o.optString("id").takeIf { it.isNotBlank() } ?: return null
-        val mode = MatchMode.parseOrNull(o.optString("matchMode", MatchMode.EXTENSIONS.name)) ?: return null
+        val action = RuleAction.parse(o.optString("action"))
+        val mode = MatchMode.fromBackup(o.optString("matchMode", MatchMode.EXTENSIONS.name), action) ?: return null
         return SortRuleEntity(
             id = id,
             name = o.optString("name", "Rule"),
@@ -215,7 +216,7 @@ object SettingsBackup {
             matchPattern = o.optString("matchPattern"),
             minSizeBytes = o.optLong("minSizeBytes", 0L),
             maxSizeBytes = o.optLong("maxSizeBytes", 0L),
-            action = RuleAction.parse(o.optString("action")).name,
+            action = action.name,
             destType = StorageType.parse(o.optString("destType")).name,
             destPath = o.optString("destPath"),
             destLabel = o.optString("destLabel"),

@@ -32,7 +32,8 @@ object Undo {
     fun canUndo(e: AuditLogEntity): Boolean = when (e.status) {
         AuditStatus.MOVED.name -> isPhonePath(e.sourcePath) && isPhonePath(e.destPath)
         AuditStatus.EXTRACTED.name -> isPhonePath(e.destPath) && e.detail.startsWith("New folder · ")
-            AuditStatus.COPIED.name -> isPhonePath(e.destPath)
+        // A sync update replaced an earlier copy. Trashing it would not restore that version.
+        AuditStatus.COPIED.name -> !RuleAction.parse(e.action).isSync && isPhonePath(e.destPath)
         AuditStatus.DELETED.name -> e.destPath.contains("/${Trash.DIR_NAME}/")
         else -> false
     }

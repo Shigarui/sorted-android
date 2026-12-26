@@ -309,6 +309,10 @@ fun RulesScreen() {
                         summary.planned.take(20).forEach { p ->
                             Text(
                                 when (p.rule.ruleAction) {
+                                    com.shigarui.sorted.data.RuleAction.SYNC_ONE,
+                                    com.shigarui.sorted.data.RuleAction.SYNC_TWO,
+                                    com.shigarui.sorted.data.RuleAction.SYNC_MOVE ->
+                                        "${p.rule.ruleAction.label}: ${p.file.path} → ${p.destDir}"
                                     com.shigarui.sorted.data.RuleAction.DELETE -> "• DELETE ${p.file.name}${if (p.file.isDir) "/" else ""} (${p.rule.name})"
                                     com.shigarui.sorted.data.RuleAction.SORT_GAMES -> "• ${p.file.name} → ${com.shigarui.sorted.games.GameSort.consoleFor(p.file)?.folder ?: "?"}/ under ${p.destDir} (${p.rule.name})"
                                     com.shigarui.sorted.data.RuleAction.EXTRACT -> "• Extract ${p.file.name} → ${p.rule.destLabel.ifBlank { p.destDir }} (${p.rule.name})"
@@ -353,6 +357,9 @@ internal fun ruleIfText(rule: com.shigarui.sorted.data.SortRuleEntity): String {
 internal fun ruleThenText(rule: com.shigarui.sorted.data.SortRuleEntity): String {
     val dest = "${rule.destLabel.ifBlank { rule.destPath }} (${rule.dstStorage.label})"
     return when (rule.ruleAction) {
+        com.shigarui.sorted.data.RuleAction.SYNC_TWO -> "THEN Two-way sync ↔ ${rule.destPath}"
+        com.shigarui.sorted.data.RuleAction.SYNC_ONE,
+        com.shigarui.sorted.data.RuleAction.SYNC_MOVE -> "THEN ${rule.ruleAction.label} → ${rule.destPath}"
         com.shigarui.sorted.data.RuleAction.DELETE -> "THEN Delete (trash on phone storage)"
         com.shigarui.sorted.data.RuleAction.SORT_GAMES -> "THEN Sort games → $dest/<console> · ${rule.conflict.label}"
         com.shigarui.sorted.data.RuleAction.EXTRACT ->

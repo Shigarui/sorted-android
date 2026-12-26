@@ -58,7 +58,7 @@ object RulesMarkdownSync {
                 sb.appendLine("- priority: `${r.priority}`")
                 sb.appendLine("- enabled: `${r.enabled}`")
                 sb.appendLine("- source: `${r.sourceType}` | `${r.sourcePath}` | label: `${r.sourceLabel}` | subfolders: `${r.includeSubfolders}`")
-                sb.appendLine("- match: `${r.matchMode}` | `${r.matchPattern}` | minBytes: `${r.minSizeBytes}` | maxBytes: `${r.maxSizeBytes}` | olderThanHours: `${r.olderThanHours}`")
+                sb.appendLine("- match: `${r.backupMatchMode()}` | `${r.matchPattern}` | minBytes: `${r.minSizeBytes}` | maxBytes: `${r.maxSizeBytes}` | olderThanHours: `${r.olderThanHours}`")
                 sb.appendLine("- action: `${r.action}` | conflict: `${r.conflictPolicy}` | trigger: `${r.triggerMode}` | deleteAfterExtract: `${r.deleteAfterExtract}`")
                 sb.appendLine("- dest: `${r.destType}` | `${r.destPath}` | label: `${r.destLabel}`")
             }
@@ -88,9 +88,9 @@ object RulesMarkdownSync {
             val dstPath = unquote(dstParts.getOrNull(1) ?: "")
             val rawMode = unquote(matchParts.getOrNull(0) ?: "EXTENSIONS")
             // Unknown / retired modes (e.g. EMPTY_FOLDERS, removed in 0.4.0) are dropped, never read as EXTENSIONS.
-            val matchMode = MatchMode.parseOrNull(rawMode)
             val pattern = unquote(matchParts.getOrNull(1) ?: "")
             val action = RuleAction.parse(unquote(actParts.getOrNull(0) ?: "MOVE"))
+            val matchMode = MatchMode.fromBackup(rawMode, action)
             val destOk = dstPath.isNotBlank() || !action.needsDestination
             if (matchMode == null) skippedRules += name.trim()
             if (matchMode != null && srcPath.isNotBlank() && destOk && pattern.isNotBlank()) {

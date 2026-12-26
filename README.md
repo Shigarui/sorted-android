@@ -110,6 +110,7 @@ If you installed a development build signed with a different certificate, export
 - **Shortcuts, Quick Settings Tile & Deep Links:** App icon shortcuts (*Search*, *Downloads*, *Sort now*, *Trash*), a **"Sort now"** Quick Settings tile, and `sorted://` deep links (`open`, `search`, `run-rules`, `trash`, `tab/...`; non-browsable so web pages cannot trigger them).
 
 ### 2. Auto-Sort Rules ("If That, Then This")
+- **Folder sync:** Choose separate phone, SD or USB folders. One-way sync copies new files and source edits. Two-way sync also brings changes back. Neither propagates deletions. If both versions changed or already differ on first use, compare them in Files before resolving the conflict. Move tree verifies each copy before removing the source and skips occupied names. Enable Include subfolders to keep relative paths. Preview with Dry Run, then run manually or enable Scheduled in Settings.
 - **Source and destination pickers** — Browse folders from the rule editor, including connected Google Drive folders, without typing paths.
 - **Auto-extract downloads** — Give each matching archive its own local folder. Skip existing folders or choose overwrite. Optionally remove the source archive and its RAR volumes after successful extraction. Both ends must be local.
 - **1-Tap Quick Rules:** Tap ⋮ on any file to pre-fill a rule with its extension, source folder, and the other pane as destination.
