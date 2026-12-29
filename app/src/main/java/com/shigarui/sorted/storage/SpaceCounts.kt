@@ -18,7 +18,7 @@ class SpaceCounts(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
-    private data class Count(val quota: StorageQuota?, val at: Long)
+    private data class Count(val quota: StorageQuota?, val reason: String?, val at: Long)
 
     private val counts = mutableStateMapOf<String, Count>()
     private val checking = mutableSetOf<String>()
@@ -26,7 +26,7 @@ class SpaceCounts(
     /** The line for [key]. An older answer stays up while a newer one is on its way. */
     fun text(key: String): String {
         val count = counts[key] ?: return "Checking space…"
-        return count.quota?.usedText ?: "Space unavailable"
+        return count.quota?.usedText ?: count.reason ?: "Space unavailable"
     }
 
     /** Reads [key] again unless its answer is younger than [keepMs] or a check is already running. */
@@ -37,14 +37,16 @@ class SpaceCounts(
         if (!checking.add(key)) return
         scope.launch {
             try {
+                var reason: String? = null
                 val quota = try {
                     withContext(io) { read() }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    reason = (e as? NoSpaceException)?.message // others may name servers or paths
                     null
                 }
-                counts[key] = Count(quota, clock())
+                counts[key] = Count(quota, reason, clock())
             } finally {
                 checking.remove(key)
             }

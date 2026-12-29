@@ -166,7 +166,7 @@ private fun LocationCard(label: String, type: StorageType, path: String) {
         usage = null
         quota = readOrNull {
             when (type) {
-                StorageType.NAS_WEBDAV -> App.nas.quota()
+                StorageType.NAS_WEBDAV -> App.connections.nasQuota(App.nas)
                 StorageType.REMOTE -> App.connections.quota(path)
                 else -> null
             }

@@ -734,7 +734,11 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun nasSpace(open: Boolean): String {
         val p = App.prefs
-        return spaceText("nas:${p.nasLanUrl}|${p.nasRemoteUrl}|${p.nasUser}", open, SpaceCounts.NETWORK_KEEP_MS) { App.nas.quota() }
+        // Adding, editing or first opening an SFTP connection to the NAS asks again at once.
+        val sftp = App.connections.nasSftp().joinToString { "${it.id}:${it.revision}:${it.hostKeyFingerprint}" }
+        return spaceText("nas:${p.nasLanUrl}|${p.nasRemoteUrl}|${p.nasUser}|$sftp", open, SpaceCounts.NETWORK_KEEP_MS) {
+            App.connections.nasQuota(App.nas)
+        }
     }
 
     @Composable

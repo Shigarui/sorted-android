@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.56 (129)** shows used and total space in the side menu and fixes the menu button after rotating or unfolding. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53.
+- **Sorted 1.0.57 (130)** reads the NAS's space over a saved SFTP connection when WebDAV leaves it out (1.0.56 added used and total space to the side menu). The live SFTP reading is untested. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -87,6 +87,13 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2026-12-29 - Read NAS space over SFTP when WebDAV doesn't report it in Sorted 1.0.57
+- `storage/NasSpace.kt`: WebDAV first; if it gives no size (or zero), saved SFTP connections whose host matches the NAS LAN or remote URL are asked with statvfs for each share WebDAV lists. Volumes are added up and counted once by equal size and near-equal use, because Btrfs shares have different file system ids. Two different volumes of equal size with use within 256 MB would count as one. Never asks about "/", which can be a small system disk. A volume is missed if the SFTP login can't read any share on it.
+- Only connections with a pinned key are used. No port guessing, no reuse of the WebDAV password. The side menu says what to do: *Not reported. Add SFTP to show it* or *Open <name> once to show space*. A refused login or offline NAS still says Space unavailable. Storage overview uses the same reading. Manual and README updated. No new dependencies.
+- 598 JVM tests passed (8 new, mostly `NasSpaceTest`, with a fake SFTP reader). On the emulator, against a test WebDAV server that leaves its size out, the NAS row shows "Not reported. Add SFTP to show it" and fits the sidebar. When the server refuses the login it shows "Space unavailable". The "Open once" message and a live SFTP reading were not checked on a device.
+- Not tested: statvfs against any real SFTP server (none on this PC), so also not whether the Synology's SFTP answers it or what its WebDAV reports. An SFTP connection's own line still measures its start folder; with "/" on a NAS that figure may be the system disk. Check both on the NAS.
+- Drive Apps/Sorted-1.0.57.apk SHA-256 DF625326212DF36F1C2FD6C9BE7D5736D5C9CAE59097F1DFBAC04ADA309D1944.
+
 ### 2026-12-29 - Show used and total space in the side menu in Sorted 1.0.56
 - `storage/SpaceCounts.kt` holds one answer per location. Phone, SD and USB are read each time the menu opens. NAS and connections send one quota request, kept 10 minutes (1 minute after a failure), and only while the menu is open. No file scans. FTP isn't asked (no quota support). SFTP isn't contacted until its server key is pinned, so the menu never does the first trust. Picked folders have no line. Manual and README updated. No new dependencies.
 - Fixed: after rotating or unfolding, the Files menu button and L2 did nothing. The screen is moved (`movableContentOf`), not recomposed, so it kept opening the drawer state from before the rotation. Root now sets `UiRequests.openDrawer` on every recomposition. `rememberUpdatedState` was tried first and did not fix it. Don't capture values that rotation replaces inside `movableBody`.

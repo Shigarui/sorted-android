@@ -215,11 +215,24 @@ class SftpFs(
         else -> "SFTP: ${e.message}"
     }
 
-    override suspend fun quota(rootPath: String): StorageQuota? = withChannel { ch ->
-        val stat = ch.statVFS(rootPath)
-        val unit = stat.fragmentSize.takeIf { it > 0 } ?: return@withChannel null
-        if (stat.blocks !in 1..(Long.MAX_VALUE / unit) || stat.availBlocks !in 0..stat.blocks) return@withChannel null
-        StorageQuota((stat.blocks - stat.availBlocks) * unit, stat.blocks * unit)
+    override suspend fun quota(rootPath: String): StorageQuota? = withChannel { space(it, rootPath) }
+
+    /** The space behind each of [paths] that exists and can be read, over one channel. */
+    suspend fun volumes(paths: List<String>): List<StorageQuota> = withChannel { ch ->
+        paths.mapNotNull { path ->
+            try {
+                space(ch, RemotePaths.normalize(path))
+            } catch (_: SftpException) {
+                null
+            }
+        }
+    }
+
+    private fun space(ch: ChannelSftp, path: String): StorageQuota? {
+        val stat = ch.statVFS(path)
+        val unit = stat.fragmentSize.takeIf { it > 0 } ?: return null
+        if (stat.blocks !in 1..(Long.MAX_VALUE / unit) || stat.availBlocks !in 0..stat.blocks) return null
+        return StorageQuota((stat.blocks - stat.availBlocks) * unit, stat.blocks * unit)
     }
 
     override suspend fun list(dir: String): List<RemoteItem> = withChannel { ch ->

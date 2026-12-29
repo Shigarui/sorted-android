@@ -284,6 +284,18 @@ class ConnectionManager(private val prefs: Prefs, private val appContext: Contex
         client.quota(server)
     }
 
+    fun nasSftp(): List<RemoteConnection> = NasSpace.sftpFor(listOf(prefs.nasLanUrl, prefs.nasRemoteUrl), _connections.value)
+
+    /** The NAS's space from WebDAV, else from a saved SFTP connection to it. Throws [NoSpaceException] with the reason. */
+    suspend fun nasQuota(nas: NasClient): StorageQuota = withContext(Dispatchers.IO) {
+        NasSpace.read(
+            nasSftp(),
+            webDav = { nas.quota() },
+            shares = { nas.list("/").filter { it.isDir }.map { it.path } },
+            volumes = { conn, paths -> (fs(conn.id) as? SftpFs)?.volumes(paths).orEmpty() },
+        )
+    }
+
     suspend fun list(virtualPath: String): List<FileEntry> = withContext(Dispatchers.IO) {
         val (id, _) = RemotePaths.split(virtualPath)
         if (id.isEmpty()) {
