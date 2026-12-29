@@ -22,6 +22,8 @@ object UiRequests {
     var message by mutableStateOf<String?>(null)
     /** Settings → Send feedback. Hosted by Root (not Settings) so the draft survives "Capture a screen" on another tab. */
     var showFeedback by mutableStateOf(false)
+    /** Opens the side menu. Root sets it again on every recomposition, so it always reaches the drawer on screen. */
+    var openDrawer: (() -> Unit)? = null
 
     fun handle(link: DeepLink) {
         val pane = App.leftPane

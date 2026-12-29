@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.55 (128)** adds local folder sync. Drive Apps now has the publisher-signed R8 APK, replacing the incompatible debug build. Not installed or published.
+- **Sorted 1.0.56 (129)** shows used and total space in the side menu and fixes the menu button after rotating or unfolding. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -83,10 +83,17 @@
 - Sandbox `exebox` fails on this Windows host with `CreateProcessSecurityEnvironment`; build commands run outside sandbox.
 - Live on-device verification of Shizuku `UserService` binding in `0.1.1` pending sideload.
 - Own git repo since 2026-12-03 (made by Vreach), branch `main`:
-  - `origin` (default upstream) = **private** GitHub repo `Shigarui/sorted-android` — push here at the end of each session for everyday dev/testing.
+  - `origin` (default upstream) = `Shigarui/sorted-android` — push here at the end of each session. GitHub reported it **PUBLIC** on 2026-12-29 (it hosts the homepage and the 1.0.x releases), so every push is visible. New releases need Grayson's OK.
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2026-12-29 - Show used and total space in the side menu in Sorted 1.0.56
+- `storage/SpaceCounts.kt` holds one answer per location. Phone, SD and USB are read each time the menu opens. NAS and connections send one quota request, kept 10 minutes (1 minute after a failure), and only while the menu is open. No file scans. FTP isn't asked (no quota support). SFTP isn't contacted until its server key is pinned, so the menu never does the first trust. Picked folders have no line. Manual and README updated. No new dependencies.
+- Fixed: after rotating or unfolding, the Files menu button and L2 did nothing. The screen is moved (`movableContentOf`), not recomposed, so it kept opening the drawer state from before the rotation. Root now sets `UiRequests.openDrawer` on every recomposition. `rememberUpdatedState` was tried first and did not fix it. Don't capture values that rotation replaces inside `movableBody`.
+- 590 JVM tests passed (5 new in `SpaceCountsTest`). On emulator-5554 (Android 17), phone and two SD figures matched `df`. A throwaway WebDAV server gave the right quota in both the NAS slot and a saved connection, with one request each and none on reopening. The menu opened after portrait to landscape, back, and a density change. The rotation fix has no JVM test.
+- Not tested: real Google Drive, Dropbox, OneDrive, SFTP or the Synology NAS, a USB drive, the Fold and the DDS. Some WebDAV servers don't report a quota and will show Space unavailable.
+- Drive Apps/Sorted-1.0.56.apk SHA-256 7A28B71F28F357057476683F68F0E2A136625645F8D3407AFC2C1D368431E0AB. The Sorted copy on emulator-5554 is debug-signed.
+
 ### 2026-12-26 - Replace the Sorted 1.0.55 debug APK with a publisher-signed R8 update
 - Same app code b1079ff, version 128. The original debug certificate differed from 1.0.54. Use build.ps1 -Test -Release and sign externally with the publisher certificate before copying future updates into Drive Apps. Never substitute a debug APK under the update filename.
 - Test task passed (585 tests, up to date), R8 9.5.0 minification succeeded. Verified package, version, non-debuggable status, zip alignment and signature matching 1.0.53 and 1.0.54. Drive Apps/Sorted-1.0.55.apk SHA-256 0677111454A89B75B0711010357146F410811AFE06946EDF5E4E5B6802389036.

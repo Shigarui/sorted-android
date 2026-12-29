@@ -11,6 +11,11 @@ import java.nio.file.attribute.BasicFileAttributes
 
 /** Provider quotas can cover more than the folder the user can browse. */
 data class StorageQuota(val used: Long, val total: Long?, val trash: Long? = null) {
+    /** "12.3 GB used of 59.5 GB", or just the used part when the account has no limit. */
+    val usedText: String
+        get() = FilePaths.humanSize(used) + " used" +
+            (total?.takeIf { it > 0 }?.let { " of " + FilePaths.humanSize(it) } ?: "")
+
     companion object {
         fun fromAvailable(used: Long, available: Long): StorageQuota? {
             if (used < 0 || available < 0 || available > Long.MAX_VALUE - used) return null

@@ -189,7 +189,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Side menu & Storage overview",
-                    "Open the menu at the top left of Files to choose a drive or bookmark for the active pane. In landscape the drawer is wider. Scroll past your folders to reach tools and navigation. Tap Storage overview to see used, free and total space on the phone and mounted SD or USB drives. Tap Show categories for one drive. Refresh scans device storage again. Connecting or removing a drive updates the totals.",
+                    "Open the menu at the top left of Files to choose a drive or bookmark for the active pane. In landscape the drawer is wider. Used and total space is shown under phone storage, each SD or USB drive, the NAS and each connection. Phone and drive figures are read each time you open the menu. The NAS, cloud accounts and servers are asked at most every 10 minutes, and their figure covers the whole account or server, not just your chosen folder. Space unavailable means the location is offline, signed out or doesn’t report its size. FTP can’t report it, and a new SFTP server shows it after you open it once. Scroll past your folders to reach tools and navigation. Tap Storage overview to see used, free and total space on the phone and mounted SD or USB drives. Tap Show categories for one drive. Refresh scans device storage again. Connecting or removing a drive updates the totals.",
                 ),
                 ManualEntry(
                     "File categories, trash & connections",

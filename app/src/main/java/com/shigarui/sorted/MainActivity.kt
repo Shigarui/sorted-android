@@ -92,7 +92,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.shigarui.sorted.data.StorageType
+import com.shigarui.sorted.storage.RemoteConnection
 import com.shigarui.sorted.storage.ShizukuBridge
+import com.shigarui.sorted.storage.SpaceCounts
+import com.shigarui.sorted.storage.StorageQuota
+import com.shigarui.sorted.storage.StorageVolumes
 import com.shigarui.sorted.ui.ActivityScreen
 import com.shigarui.sorted.ui.BarToggle
 import com.shigarui.sorted.ui.CollapsedBars
@@ -310,6 +314,7 @@ class MainActivity : ComponentActivity() {
 
         // Keep ScreenContent in movableContentOf so switching NavigationBar <-> NavigationRail
         // on rotation or fold/unfold moves the live UI instead of destroying it.
+        // A moved screen isn't recomposed, so it must not hold the drawer state, which rotation replaces.
         val movableBody = remember {
             movableContentOf<MainTab, Boolean, Int> { curTab, isTwoPane, curActivePaneId ->
                 ScreenContent(
@@ -319,7 +324,7 @@ class MainActivity : ComponentActivity() {
                     rightPane = rightPane,
                     activePaneId = curActivePaneId,
                     onActivePaneChange = { activePaneId = it },
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenDrawer = { ui.openDrawer?.invoke() },
                     onOpenManual = { showManual = true },
                 )
             }
@@ -341,7 +346,7 @@ class MainActivity : ComponentActivity() {
         // Handheld controls: who gets controller buttons right now
         val controller = com.shigarui.sorted.ui.Controller
         val filesActive = tab == MainTab.FILES && !drawerState.isOpen && !showManual
-        DisposableEffect(Unit) { onDispose { controller.filesOwner = false; controller.onOtherTab = null; controller.onToggleBars = null } }
+        DisposableEffect(Unit) { onDispose { controller.filesOwner = false; controller.onOtherTab = null; controller.onToggleBars = null; ui.openDrawer = null } }
         val handleTab: (com.shigarui.sorted.ui.Cmd) -> Boolean = handler@{ cmd ->
             // L2 opens / closes the left panel (Places) from any tab
             if (cmd == com.shigarui.sorted.ui.Cmd.L2 && !showManual) {
@@ -363,6 +368,7 @@ class MainActivity : ComponentActivity() {
             controller.filesOwner = filesActive
             controller.onOtherTab = handleTab
             controller.onToggleBars = { !drawerState.isOpen && visibleBars?.toggle() == true }
+            ui.openDrawer = { scope.launch { drawerState.open() } }
         }
         BackHandler(enabled = drawerState.isOpen) {
             scope.launch { drawerState.close() }
@@ -425,6 +431,7 @@ class MainActivity : ComponentActivity() {
                                 icon = Icons.Filled.Smartphone,
                                 label = "Phone storage",
                                 tint = Pal.Gold,
+                                detail = localSpace(com.shigarui.sorted.storage.LocalStorage.defaultRoot(), drawerState.isOpen),
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     setTab(MainTab.FILES)
@@ -437,6 +444,7 @@ class MainActivity : ComponentActivity() {
                                 icon = if (v.isUsb) Icons.Filled.Usb else Icons.Filled.SdCard,
                                 label = v.label + if (v.readOnly) " (read-only)" else "",
                                 tint = Pal.Gold,
+                                detail = localSpace(v.path, drawerState.isOpen),
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     setTab(MainTab.FILES)
@@ -460,6 +468,7 @@ class MainActivity : ComponentActivity() {
                                 icon = Icons.Filled.Cloud,
                                 label = if (App.prefs.nasConfigured) "NAS (WebDAV /)" else "Configure NAS in Settings",
                                 tint = Pal.BlueLight,
+                                detail = if (App.prefs.nasConfigured) nasSpace(drawerState.isOpen) else null,
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     if (App.prefs.nasConfigured) {
@@ -477,6 +486,7 @@ class MainActivity : ComponentActivity() {
                                 icon = Icons.Filled.Dns,
                                 label = "${c.name} (${c.protocol.label})",
                                 tint = Pal.Mint,
+                                detail = connectionSpace(c, drawerState.isOpen),
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     setTab(MainTab.FILES)
@@ -715,8 +725,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Phone storage and drives are read each time the menu opens. */
     @Composable
-    private fun DrawerRow(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    private fun localSpace(path: String, open: Boolean) = spaceText("local:$path", open, 0) {
+        StorageVolumes.spaceOf(path)?.let { StorageQuota.mounted(listOf(it)) }
+    }
+
+    @Composable
+    private fun nasSpace(open: Boolean): String {
+        val p = App.prefs
+        return spaceText("nas:${p.nasLanUrl}|${p.nasRemoteUrl}|${p.nasUser}", open, SpaceCounts.NETWORK_KEEP_MS) { App.nas.quota() }
+    }
+
+    @Composable
+    private fun connectionSpace(conn: RemoteConnection, open: Boolean): String =
+        SpaceCounts.blocked(conn)
+            ?: spaceText(SpaceCounts.key(conn), open, SpaceCounts.NETWORK_KEEP_MS) { App.connections.quota("/${conn.id}") }
+
+    @Composable
+    private fun spaceText(key: String, open: Boolean, keepMs: Long, read: suspend () -> StorageQuota?): String {
+        // The closed menu is still composed, so only ask while it's open.
+        LaunchedEffect(key, open) { if (open) SpaceCounts.shared.refresh(key, keepMs, read) }
+        return SpaceCounts.shared.text(key)
+    }
+
+    @Composable
+    private fun DrawerRow(icon: ImageVector, label: String, tint: Color, detail: String? = null, onClick: () -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -727,7 +761,10 @@ class MainActivity : ComponentActivity() {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
-            Text(label, color = tint)
+            Column {
+                Text(label, color = tint)
+                detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Pal.Silver) }
+            }
         }
     }
 }
