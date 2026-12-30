@@ -310,6 +310,7 @@ class MainActivity : ComponentActivity() {
             volumes, connections, bookmarks,
             onDismiss = { showStorage = false },
             onTrash = { showStorage = false; ui.showTrash = true },
+            onShowInFolder = { showStorage = false; showManual = false; setTab(MainTab.FILES); activePane.reveal(it) },
         )
 
         // Keep ScreenContent in movableContentOf so switching NavigationBar <-> NavigationRail

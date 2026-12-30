@@ -335,7 +335,7 @@ private fun GroupCard(g: Duplicates.Group, ticked: Set<String>, busy: Boolean, o
     val dates = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.04f)).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Preview(first.path, kind)
+            FilePreview(first.path, kind)
             Column(Modifier.weight(1f)) {
                 Text(first.name, color = Pal.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${g.copies.size} copies · ${humanSize(g.size)} each", style = MaterialTheme.typography.labelSmall, color = Pal.Silver)
@@ -361,17 +361,18 @@ private fun GroupCard(g: Duplicates.Group, ticked: Set<String>, busy: Boolean, o
 }
 
 /** `Phone storage/Download/a.jpg` instead of Android's own path. */
-private fun shortPath(path: String): String {
+internal fun shortPath(path: String): String {
     val phone = LocalStorage.defaultRoot()
-    if (path.startsWith("$phone/")) return "Phone storage" + path.removePrefix(phone)
-    val drive = StorageVolumes.volumes.value.firstOrNull { path.startsWith(it.path + "/") } ?: return path
+    if (path == phone || path.startsWith("$phone/")) return "Phone storage" + path.removePrefix(phone)
+    val drive = StorageVolumes.volumes.value.firstOrNull { path == it.path || path.startsWith(it.path + "/") } ?: return path
     return drive.label + path.removePrefix(drive.path)
 }
 
+/** A picture's thumbnail, or the icon of its type. */
 @Composable
-private fun Preview(path: String, kind: FileKind) {
+internal fun FilePreview(path: String, kind: FileKind, onDevice: Boolean = true) {
     val picture by produceState<ImageBitmap?>(null, path) {
-        value = if (kind != FileKind.IMAGE) null else withContext(Dispatchers.IO) { runCatching { thumbnail(path)?.asImageBitmap() }.getOrNull() }
+        value = if (kind != FileKind.IMAGE || !onDevice) null else withContext(Dispatchers.IO) { runCatching { thumbnail(path)?.asImageBitmap() }.getOrNull() }
     }
     Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
         val bitmap = picture

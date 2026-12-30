@@ -25,8 +25,8 @@ android {
         applicationId = "com.shigarui.sorted"
         minSdk = 29
         targetSdk = 35
-        versionCode = 130
-        versionName = "1.0.57"
+        versionCode = 131
+        versionName = "1.0.58"
     }
 
     buildTypes {

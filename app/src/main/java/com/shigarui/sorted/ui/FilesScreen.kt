@@ -192,6 +192,18 @@ class PaneState(
     var cursor by mutableIntStateOf(0)
     var cursorPath by mutableStateOf<String?>(null)
 
+    /** A file to scroll to and mark once its folder has loaded ("Show in folder"). */
+    var revealPath by mutableStateOf<String?>(null)
+    /** [generation] when it was asked for. The folder loads again after that, which rebuilds the list at the top. */
+    var revealSince = 0L
+
+    fun reveal(entry: FileEntry) {
+        navigate(entry.storage, entry.parentPath)
+        cursorPath = entry.path
+        revealPath = entry.path
+        revealSince = generation
+    }
+
     var generation = 0L
     fun moveCursor(row: Int) {
         cursor = row.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
@@ -229,6 +241,7 @@ class PaneState(
         searchQuery = ""
         cursor = 0
         cursorPath = null
+        revealPath = null
         refreshNonce++
     }
 
@@ -2173,6 +2186,17 @@ private fun FilePaneView(
 
                 LaunchedEffect(pane.storage, pane.path) {
                     listState.scrollToItem(0)
+                }
+
+                LaunchedEffect(pane.entries, pane.revealPath, pane.loading) {
+                    if (pane.loading || pane.generation == pane.revealSince) return@LaunchedEffect
+                    val row = pane.revealPath?.let { p -> pane.entries.indexOfFirst { it.path == p } } ?: -1
+                    if (row < 0) return@LaunchedEffect
+                    // Mark it first: the selection bar takes room, which would push the last rows out of view again.
+                    pane.selectedPaths = setOf(pane.entries[row].path)
+                    repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                    listState.scrollToItem(row)
+                    pane.revealPath = null
                 }
 
                 // Handheld controls: highlighted row, scrolling to it, A / X, and where you came from

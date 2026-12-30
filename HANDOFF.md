@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.57 (130)** reads the NAS's space over a saved SFTP connection when WebDAV leaves it out (1.0.56 added used and total space to the side menu). The live SFTP reading is untested. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53.
+- **Sorted 1.0.58 (131)** makes each file type in Storage overview open a list of its files to sort, check and delete. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53. Still untested from 1.0.57: reading NAS space over a live SFTP connection.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -45,6 +45,7 @@
 4. P1 roadmap: SMB (`smbj` or `jcifs-ng`) as another connection type; Google "Shared with me" / shared drives; media thumbnails via Coil.
 
 ## Open issues
+- **Crash when rotation and text size change at the same moment** (found 2026-12-30, same in 1.0.57 and 1.0.58, every time on an API 37 emulator with Files open). `ClassCastException` in `LayoutNode.setDensity` while the file list's LazyColumn composes. Repeat: `adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 1; settings put system font_scale 1.3'`. Either change alone is fine. Not tested: the Fold, where unfolding can change size and density together. Suspect the moved screen (`movableContentOf` in `MainActivity.Root`).
 - An APK added late to an already quiet release can take up to about 40 hours to appear (by design; a single-app Check shows it at once).
 - The three version 1.0 packages on emulator-5580 are test stubs with one signer. The live Flycast and melonDS downloads both verified but showed “Installed signature does not match”. The installer chain, backups and cancellation were verified on 2026-12-21 with AdAway and Droid-ify (see Current state). Android reported an input timeout on 1.0.31 when switching to Files and sending controller Select during a download under load. The retry completed and Select worked on idle 1.0.32. The cause is unconfirmed.
 - 0.9.29 not tested live: recovery on SFTP/FTP and picked (SAF) folders (only the Android/data helper path was staged on the DDS; JVM tests cover the logic), and a real kill mid-swap (staged files + journal instead).
@@ -87,6 +88,14 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2026-12-30 - Open and prune the files behind each storage type in Sorted 1.0.58
+- `storage/CategoryFiles.kt` and `ui/CategoryFilesUi.kt`. `StorageUsage.local/folder` take an `onFile` callback that gets exactly the files counted in a category, so list and total always match (Android/data, obb and trash are left out of both). Phone and drives are read again when a type is tapped. Connections and picked folders keep their list from the scan, so tapping doesn't scan the network again. Limits: the 20,000 largest per type on the phone and drives, 2,000 on connections. The screen says when a list is cut.
+- Deletes go through `StorageRouter.delete`: Sorted's trash, the service's trash, or for good, and the confirmation says which. If the trash was promised but isn't available, the file stays. A phone or drive file whose size or date changed since the scan is left alone. Connections are not re-checked before deleting.
+- `PaneState.reveal(entry)` opens a file's folder, marks the file and scrolls to it. It waits for the folder to reload and for the selection bar to appear. Picked folders (SAF) don't offer Show in folder. No new dependencies.
+- 605 JVM tests passed (7 new, `CategoryFilesTest`). Signed build on emulator API 37: list matched the total, sort, delete to trash, restore, changed file kept, SD card with the low-space warning, D-pad and Enter, landscape, Open, Show in folder, and a throwaway WebDAV server (permanent delete, totals updated).
+- Not tested: a real phone, the Fold, the DDS, the real NAS, cloud accounts, picked folders, Stop during a long delete, very large lists.
+- Drive Apps/Sorted-1.0.58.apk SHA-256 C0869843FE81E333500300E95B5672CB39E57461777BB2C0FAA3B18BF2DF8CB0.
+
 ### 2026-12-29 - Read NAS space over SFTP when WebDAV doesn't report it in Sorted 1.0.57
 - `storage/NasSpace.kt`: WebDAV first; if it gives no size (or zero), saved SFTP connections whose host matches the NAS LAN or remote URL are asked with statvfs for each share WebDAV lists. Volumes are added up and counted once by equal size and near-equal use, because Btrfs shares have different file system ids. Two different volumes of equal size with use within 256 MB would count as one. Never asks about "/", which can be a small system disk. A volume is missed if the SFTP login can't read any share on it.
 - Only connections with a pinned key are used. No port guessing, no reuse of the WebDAV password. The side menu says what to do: *Not reported. Add SFTP to show it* or *Open <name> once to show space*. A refused login or offline NAS still says Space unavailable. Storage overview uses the same reading. Manual and README updated. No new dependencies.
