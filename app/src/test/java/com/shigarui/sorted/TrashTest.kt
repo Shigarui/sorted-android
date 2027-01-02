@@ -1,5 +1,7 @@
 package com.shigarui.sorted
 
+import com.shigarui.sorted.storage.DeleteMode
+import com.shigarui.sorted.storage.LocalStorage
 import com.shigarui.sorted.storage.Trash
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +14,37 @@ import java.io.File
 
 class TrashTest {
     @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun bypassSkipsTrashForThisSelectionOnly() {
+        val root = tmp.newFolder("phone")
+        val trash = Trash(root.invariantSeparatorsPath)
+        val folder = File(root, "folder").apply { mkdir() }
+        File(folder, "nested").writeText("temporary")
+        val file = File(root, "file").apply { writeText("temporary") }
+        for (item in listOf(file, folder)) {
+            assertTrue(trash.canTrash(item.invariantSeparatorsPath))
+            val mode = DeleteMode.confirmed(eligible = true, bypass = true)
+            val destination = mode.destination { error("Bypass must skip the trash lookup") }
+            destination?.moveToTrash(item.path) ?: LocalStorage.deleteLocal(item.path)
+            assertFalse(item.exists())
+        }
+        assertTrue(trash.list().isEmpty())
+        file.writeText("next")
+        val normal = DeleteMode.confirmed(trash.canTrash(file.invariantSeparatorsPath), bypass = false)
+        normal.destination { trash }!!.moveToTrash(file.path)
+        assertEquals("next", File(trash.restore(trash.list().single())).readText())
+    }
+
+    @Test fun trashPromiseNeverFallsBackToPermanentDelete() {
+        val mode = DeleteMode.confirmed(eligible = true, bypass = false)
+        val failure = runCatching { mode.destination { null } }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals(DeleteMode.BYPASS_TRASH, DeleteMode.confirmed(eligible = false, bypass = false))
+        assertEquals(DeleteMode.BYPASS_TRASH, DeleteMode.confirmed(eligible = false, bypass = true))
+        val trash = Trash(tmp.newFolder("drive").path)
+        assertEquals(trash, DeleteMode.DEFAULT.destination { trash })
+        assertEquals(null, DeleteMode.DEFAULT.destination { null })
+    }
 
     @Test fun moveListRestore() {
         val root = tmp.newFolder("emulated0")

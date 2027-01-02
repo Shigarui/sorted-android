@@ -138,6 +138,7 @@ import androidx.compose.material.icons.filled.Album
 import com.shigarui.sorted.storage.ExtractJobRequest
 import com.shigarui.sorted.storage.extractJobsFor
 import com.shigarui.sorted.storage.extractableArchives
+import com.shigarui.sorted.storage.DeleteMode
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileIndex
 import com.shigarui.sorted.storage.FileClipboard
@@ -1596,11 +1597,13 @@ fun FilesScreen(
     }
 
     deleteTargets?.let { (pane, files) ->
-        val willTrash = pane.storage == StorageType.LOCAL && files.all { App.storage.canTrash(it.path) }
-        val cloudTrash = if (pane.storage == StorageType.REMOTE)
+        val trash = remember(files) {
+            files.filter { it.storage == StorageType.LOCAL && App.storage.canTrash(it.path) }.mapTo(HashSet()) { it.path }
+        }
+        val cloudTrash = if (files.firstOrNull()?.storage == StorageType.REMOTE)
             files.firstOrNull()?.let { App.connections.get(RemotePaths.split(it.path).first)?.protocol?.trashName } else null
         val lowSpaceWarn by produceState<com.shigarui.sorted.storage.DriveTrashWarning?>(null, pane.storage, files) {
-            value = if (willTrash) withContext(Dispatchers.IO) { App.storage.lowSpaceDriveWarning(files.map { it.path }) } else null
+            value = if (trash.isNotEmpty()) withContext(Dispatchers.IO) { App.storage.lowSpaceDriveWarning(trash) } else null
         }
         fun runDelete(permanent: Boolean) {
             deleteTargets = null
@@ -1610,7 +1613,7 @@ fun FilesScreen(
                 var ok = 0
                 var trashed = 0
                 for ((i, f) in files.withIndex()) {
-                    runCatching { App.storage.delete(f, permanent = permanent) }.onSuccess { ok++; if (it != null) trashed++ }
+                    runCatching { App.storage.delete(f, DeleteMode.confirmed(f.path in trash, permanent)) }.onSuccess { ok++; if (it != null) trashed++ }
                     if (total > 1) deleteProgress = (i + 1) to total
                 }
                 deleteProgress = null
@@ -1620,53 +1623,22 @@ fun FilesScreen(
                 toast(
                     ctx,
                     when {
+                        ok < total -> "$ok of $total removed. ${total - ok} could not be removed."
                         ok > 0 && cloudTrash != null -> "Moved $ok item(s) to $cloudTrash"
                         ok > 0 && trashed == ok -> "Moved $ok item(s) to the trash"
-                        else -> "Deleted $ok item(s)"
+                        trashed > 0 -> "$trashed moved to trash, ${ok - trashed} deleted for good"
+                        else -> "Deleted $ok item(s) for good"
                     },
                 )
             }
         }
         val title = if (files.size == 1) "Delete ${files.first().name}?" else "Delete ${files.size} items?"
-        val warn = lowSpaceWarn
-        if (warn != null) {
-            AlertDialog(
-                onDismissRequest = { deleteTargets = null },
-                containerColor = Pal.Sheet,
-                title = { Text(title) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "The selected item(s) go to Sorted's trash (Settings → Open trash) for 30 days.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            warn.beforeDeleteMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Pal.RustLight,
-                        )
-                    }
-                },
-                confirmButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { runDelete(permanent = true) }) { Text("Delete for good", color = Pal.Coral) }
-                        TextButton(onClick = { runDelete(permanent = false) }) { Text("Move to trash") }
-                    }
-                },
-                dismissButton = { TextButton(onClick = { deleteTargets = null }) { Text("Cancel") } },
-            )
-        } else {
-            ConfirmDialog(
-                title = title,
-                body = when {
-                    willTrash -> "The selected item(s) go to Sorted's trash (Settings → Open trash) for 30 days."
-                    cloudTrash != null -> "The selected item(s) go to $cloudTrash. You can restore them there."
-                    else -> "This permanently removes the selected item(s) from ${pane.storage.label}."
-                },
-                onDismiss = { deleteTargets = null },
-                onConfirm = { runDelete(permanent = false) },
-            )
-        }
+        DeleteItemsDialog(
+            title, files.size, trash.size, lowSpaceWarn, cloudTrash,
+            note = if (files.any { it.isDir }) "Includes the contents of selected folders." else null,
+            onDismiss = { deleteTargets = null },
+            onConfirm = ::runDelete,
+        )
     }
 
     deleteProgress?.let { (done, total) ->

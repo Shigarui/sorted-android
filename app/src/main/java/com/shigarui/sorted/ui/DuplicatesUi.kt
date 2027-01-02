@@ -31,6 +31,7 @@ import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.storage.DriveTrashWarning
 import com.shigarui.sorted.storage.DuplicateTicks
 import com.shigarui.sorted.storage.Duplicates
+import com.shigarui.sorted.storage.DeleteMode
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileKind
 import com.shigarui.sorted.storage.FilePaths
@@ -38,10 +39,8 @@ import com.shigarui.sorted.storage.FilePaths.humanSize
 import com.shigarui.sorted.storage.LocalStorage
 import com.shigarui.sorted.storage.ShizukuBridge
 import com.shigarui.sorted.storage.StorageVolumes
-import com.shigarui.sorted.storage.Trash
 import kotlinx.coroutines.*
 import java.io.File
-import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
 
@@ -127,11 +126,9 @@ internal object DuplicateFinder {
                                 val now = System.nanoTime()
                                 if (now - shown > 100_000_000L) { shown = now; progress = Duplicates.Progress(copy.name, bytesDone = done, bytesTotal = total) }
                             }) { file ->
-                                val toTrash = !permanent && copy.path in trash
-                                // Never fall back to deleting for good when the trash was promised.
-                                if (toTrash && !App.storage.canTrash(copy.path)) throw IOException("its trash isn't available any more")
+                                val mode = DeleteMode.confirmed(copy.path in trash, permanent)
                                 val entry = FileEntry(StorageType.LOCAL, file.path, file.name, false, file.length(), file.lastModified())
-                                if (App.storage.delete(entry, permanent = !toTrash) != null) trashed++
+                                if (App.storage.delete(entry, mode) != null) trashed++
                                 gone += copy.path
                             }
                         }
@@ -300,31 +297,11 @@ private fun placeName(path: String): String = FilePaths.name(path).ifEmpty { pat
 
 @Composable
 private fun RemoveDialog(r: Removal, onDismiss: () -> Unit, onRemove: (permanent: Boolean) -> Unit) {
-    val cancel = remember { FocusRequester() }
-    val gone = r.count - r.trash.size
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Pal.Sheet,
-        title = { Text("Remove ${copies(r.count)}? (${humanSize(r.bytes)})") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (r.trash.isNotEmpty()) Text((if (gone == 0) "They go" else "${copies(r.trash.size)} go${if (r.trash.size == 1) "es" else ""}") +
-                    " to Sorted's trash for ${Trash.KEEP_DAYS} days. The space is freed when the trash is emptied.")
-                if (gone > 0) Text((if (r.trash.isEmpty()) "They" else copies(gone)) + " will be deleted for good, because the trash is off or can't be used there.", color = Pal.Coral)
-                r.low?.let { Text(it.beforeDeleteMessage(), style = MaterialTheme.typography.bodySmall, color = Pal.RustLight) }
-                Text("Every file is compared again first, and one copy always stays.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
-            }
-            FocusOnOpen(cancel)
-        },
-        confirmButton = {
-            Row {
-                if (r.low != null) TextButton(onClick = { onRemove(true) }) { Text("Delete for good", color = Pal.Coral) }
-                TextButton(onClick = { onRemove(false) }) {
-                    Text(if (gone == 0) "Move to trash" else if (r.trash.isEmpty()) "Delete for good" else "Remove", color = if (gone == 0) Color.Unspecified else Pal.Coral)
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") } },
+    DeleteItemsDialog(
+        "Remove ${copies(r.count)}? (${humanSize(r.bytes)})",
+        r.count, r.trash.size, r.low,
+        note = "Every file is compared again first, and one copy always stays.",
+        onDismiss = onDismiss, onConfirm = onRemove,
     )
 }
 

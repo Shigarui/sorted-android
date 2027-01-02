@@ -1,8 +1,8 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.59 (132)** fixes the Files crash when rotating and changing text size together. Signed APK verified in Drive Apps. API 37 emulator passed twice. No physical device tested. Public release needs approval (latest v1.0.53).
-- Next check when available: repeat on the Fold with permission and verify dragging between panes. Live SFTP space reporting from 1.0.57 remains unverified.
+- **Sorted 1.0.60 (133)** adds an optional one-time trash bypass to manual deletes. Signed APK verified in Drive Apps. Public release needs approval. No physical device updated.
+- Files tested on API 37. Next check the shared dialog in Storage overview and both duplicate finders on a handheld. Prior Fold rotation/drag and live SFTP checks remain open.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -88,6 +88,11 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2027-01-01 - Offer one-time permanent deletion in Sorted 1.0.60
+- Files, Storage overview, Find duplicates and Game Tools duplicate removal use DeleteItemsDialog. Delete permanently starts unchecked. Confirm with Delete for good to bypass Sorted's trash. Cancel or a new selection resets it. Cloud service trash, automatic rules and preferences are unchanged. DeleteMode.REQUIRE_TRASH fails safely if trash becomes unavailable. No dependencies added.
+- 607 JVM tests passed. Signed R8 build verified against the 1.0.59 certificate. Drive Apps/Sorted-1.0.60.apk SHA-256 901987E9E4128A0A2149F53592EFEEAC732638EFEF232488361E65521EF02F9D. If KSP reports different C and D roots, run build.ps1 from the resolved project directory instead of the junction.
+- Disposable API 37 emulator, Files: cancelled after checking, confirmed reset, permanently deleted a nonempty folder, trashed the next folder normally and permanently deleted two selected files. Verified contents on disk and in .SortedTrash. No live tests on removable storage, cloud, physical devices or the other three screens.
+
 ### 2027-01-01 - Fix the Files crash on simultaneous rotation and text scaling in Sorted 1.0.59
 - Finished the pending FilesScreen change. Keying the file icon by LocalDensity recreates the drag source when density or font scale changes. No dependencies added. Rule scheduling is unchanged.
 - Reproduced on signed 1.0.58 on a disposable API 37 emulator. The ClassCastException involved DragSourceNodeWithDefaultPainter and PointerInputModifierNode. On signed 1.0.59, tests/RotateFiles.ps1 passed twice (portrait 1.0 to two-pane landscape 1.3 and back, same process and Files visible). No physical Fold or drag gesture test.

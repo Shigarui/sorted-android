@@ -90,6 +90,7 @@ import com.shigarui.sorted.games.GameRename
 import com.shigarui.sorted.games.GameSort
 import com.shigarui.sorted.games.RetroAchievements
 import com.shigarui.sorted.games.RomTools
+import com.shigarui.sorted.storage.DeleteMode
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FilePaths
 import com.shigarui.sorted.storage.LocalStorage
@@ -230,20 +231,21 @@ private fun RunBar(run: Run) {
 
 private fun refreshPanes() { App.leftPane.refresh(); App.rightPane.refresh() }
 
-/** Sends files to Sorted's trash (or deletes permanently when [permanent] is true). A cue goes with its tracks. */
-private suspend fun trashFiles(files: List<File>, permanent: Boolean = false): Int = withContext(Dispatchers.IO) {
+/** A cue's unshared tracks follow the same confirmed destination as the cue. */
+private suspend fun removeGames(files: List<File>, trash: Set<String>, permanent: Boolean): Int = withContext(Dispatchers.IO) {
     var n = 0
     for (f in files) {
         val entry = FileEntry(StorageType.LOCAL, f.absolutePath, f.name, f.isDirectory, f.length(), f.lastModified())
         val companions = GameSort.companions(entry)
-        if (runCatching { App.storage.delete(entry, permanent = permanent) }.isFailure) continue
+        val mode = DeleteMode.confirmed(entry.path in trash, permanent)
+        if (runCatching { App.storage.delete(entry, mode) }.isFailure) continue
         n++
         if (companions.isEmpty()) continue
         val retained = f.parentFile?.listFiles()?.filter { it.extension.equals("cue", true) } ?: continue
         val references = retained.map { CueSheet.files(it) }
         if (references.any { it.isEmpty() }) continue
         val protected = references.flatten().map { it.lowercase() }.toSet()
-        for (e in companions) if (e.name.lowercase() !in protected) runCatching { App.storage.delete(e, permanent = permanent) }
+        for (e in companions) if (e.name.lowercase() !in protected) runCatching { App.storage.delete(e, mode) }
     }
     n
 }
@@ -363,23 +365,23 @@ private fun DupesTool(dir: File) {
     var oneG1R by remember { mutableStateOf(true) }
     var groups by remember { mutableStateOf<List<GameDupes.Group>?>(null) }
     var picked by remember { mutableStateOf<Set<File>>(emptySet()) }
-    var lowSpaceConfirm by remember { mutableStateOf<com.shigarui.sorted.storage.DriveTrashWarning?>(null) }
+    var confirming by remember { mutableStateOf(false) }
     val lowSpaceWarn by produceState<com.shigarui.sorted.storage.DriveTrashWarning?>(null, dir, groups) {
         value = withContext(Dispatchers.IO) {
             App.storage.lowSpaceDriveWarning(listOf(dir.absolutePath.trimEnd('/') + "/_"))
         }
     }
 
-    fun executeRemove(permanent: Boolean) {
+    fun executeRemove(trash: Set<String>, permanent: Boolean) {
         val list = picked.toList()
         if (!run.busy) run.job = scope.launch {
-            val n = trashFiles(list, permanent = permanent)
-            toast(ctx, if (permanent) "Deleted $n file(s) for good" else "Moved $n file(s) to the trash")
+            val n = removeGames(list, trash, permanent)
+            toast(ctx, "Removed $n of ${list.size} selected game files")
             groups = null; picked = emptySet(); refreshPanes()
         }
     }
 
-    Text("Preferred regions: ${App.prefs.gameRegions} (Settings → Games). Multi-disc games keep every disc, and the same game for two consoles is never touched. Removed files go to the trash.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
+    Text("Preferred regions: ${App.prefs.gameRegions} (Settings → Games). Multi-disc games keep every disc, and the same game for two consoles is never touched. Review the removal before confirming.", style = MaterialTheme.typography.bodySmall, color = Pal.Silver)
     lowSpaceWarn?.let { warn ->
         Text(
             warn.beforeDeleteMessage(),
@@ -408,24 +410,15 @@ private fun DupesTool(dir: File) {
                 picked = found.flatMap { it.remove }.toSet()
             }
         }
-        if (picked.isNotEmpty()) FrostButton("Trash ${picked.size}", enabled = !run.busy) {
-            val warn = lowSpaceWarn
-            if (warn != null) lowSpaceConfirm = warn else executeRemove(permanent = false)
-        }
+        if (picked.isNotEmpty()) FrostButton("Remove ${picked.size}", enabled = !run.busy) { confirming = true }
     }
-    lowSpaceConfirm?.let { warn ->
-        AlertDialog(
-            onDismissRequest = { lowSpaceConfirm = null },
-            containerColor = Pal.Sheet,
-            title = { Text("Low space on ${warn.volume.label}") },
-            text = { Text(warn.beforeDeleteMessage(), style = MaterialTheme.typography.bodySmall, color = Pal.RustLight) },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { lowSpaceConfirm = null; executeRemove(permanent = true) }) { Text("Delete for good", color = Pal.Coral) }
-                    TextButton(onClick = { lowSpaceConfirm = null; executeRemove(permanent = false) }) { Text("Move to trash") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { lowSpaceConfirm = null }) { Text("Cancel") } },
+    if (confirming) {
+        val trash = remember(picked) { picked.map { it.absolutePath }.filterTo(HashSet()) { App.storage.canTrash(it) } }
+        DeleteItemsDialog(
+            "Remove ${picked.size} game file(s)?", picked.size, trash.size, lowSpaceWarn,
+            note = "Removing a CUE also removes its unshared tracks.",
+            onDismiss = { confirming = false },
+            onConfirm = { confirming = false; executeRemove(trash, it) },
         )
     }
     RunBar(run)

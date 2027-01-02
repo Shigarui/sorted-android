@@ -259,11 +259,11 @@ class StorageRouter(
 
     /**
      * Deletes [entry]. On phone storage, or on an SD card / USB drive when its trash is on (Settings), it goes to
-     * that volume's trash and the trash path is returned (unless [permanent] is true); everything else
+     * that volume's trash and the trash path is returned (unless [mode] bypasses trash); everything else
      * (/Android/data, SAF, NAS, connections, items already in the trash) is deleted there and null is returned; see [RemoteProtocol.trashName].
      */
-    suspend fun delete(entry: FileEntry, permanent: Boolean = false): String? = withContext(Dispatchers.IO) {
-        val t = if (!permanent && entry.storage == StorageType.LOCAL) trashFor(entry.path) else null
+    suspend fun delete(entry: FileEntry, mode: DeleteMode = DeleteMode.DEFAULT): String? = withContext(Dispatchers.IO) {
+        val t = mode.destination { if (entry.storage == StorageType.LOCAL) trashFor(entry.path) else null }
         if (t != null) {
             return@withContext t.moveToTrash(entry.path).also {
                 App.fileIndex.touch(entry.path)

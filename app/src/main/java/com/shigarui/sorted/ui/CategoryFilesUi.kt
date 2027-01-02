@@ -30,13 +30,13 @@ import com.shigarui.sorted.AppLog
 import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.storage.CategoryFiles
 import com.shigarui.sorted.storage.DriveTrashWarning
+import com.shigarui.sorted.storage.DeleteMode
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileKind
 import com.shigarui.sorted.storage.FilePaths
 import com.shigarui.sorted.storage.FilePaths.humanSize
 import com.shigarui.sorted.storage.LocalStorage
 import com.shigarui.sorted.storage.RemotePaths
-import com.shigarui.sorted.storage.Trash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,7 +58,6 @@ private fun files(n: Int) = if (n == 1) "1 file" else "%,d files".format(n)
 /** What the confirmation says before anything is deleted. [trash] holds the phone and drive files that can go to Sorted's trash. */
 private class Prune(val files: List<FileEntry>, val trash: Set<String>, val serviceTrash: String?, val low: DriveTrashWarning?) {
     val bytes = files.sumOf { it.size }
-    val forGood = if (serviceTrash != null) 0 else files.size - trash.size
 }
 
 private suspend fun prune(files: List<FileEntry>) = withContext(Dispatchers.IO) {
@@ -115,10 +114,8 @@ internal fun CategoryFilesDialog(request: CategoryRequest, onShowInFolder: (File
                     try {
                         withContext(Dispatchers.IO) {
                             if (f.storage == StorageType.LOCAL) CategoryFiles.changed(f)?.let { throw IOException(it) }
-                            val toTrash = !permanent && f.path in plan.trash
-                            // Never fall back to deleting for good when the trash was promised.
-                            if (toTrash && !App.storage.canTrash(f.path)) throw IOException("its trash isn’t available any more")
-                            if (App.storage.delete(f, permanent = !toTrash) != null) trashed++
+                            val mode = DeleteMode.confirmed(f.path in plan.trash, permanent)
+                            if (App.storage.delete(f, mode) != null) trashed++
                             gone += f.path
                             bytes += f.size
                         }
@@ -296,36 +293,9 @@ private suspend fun openFile(ctx: Context, f: FileEntry) {
 
 @Composable
 private fun PruneDialog(plan: Prune, onDismiss: () -> Unit, onDelete: (permanent: Boolean) -> Unit) {
-    val cancel = remember { FocusRequester() }
-    val total = plan.files.size
-    val all = if (total == 1) "It" else "They"
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Pal.Sheet,
-        title = { Text("Delete ${files(total)}? (${humanSize(plan.bytes)})") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (plan.serviceTrash != null) Text("$all will move to ${plan.serviceTrash}. You can restore from there.")
-                if (plan.trash.isNotEmpty()) Text(
-                    (if (plan.forGood == 0) all else files(plan.trash.size)) +
-                        " will move to Sorted’s trash for ${Trash.KEEP_DAYS} days. The space is freed when the trash is emptied.",
-                )
-                if (plan.forGood > 0) Text((if (plan.forGood == total) all else files(plan.forGood)) + " will be deleted for good. There’s no trash there, or it’s turned off.", color = Pal.Coral)
-                plan.low?.let { Text(it.beforeDeleteMessage(), style = MaterialTheme.typography.bodySmall, color = Pal.RustLight) }
-            }
-            FocusOnOpen(cancel)
-        },
-        confirmButton = {
-            Row {
-                if (plan.low != null) TextButton(onClick = { onDelete(true) }) { Text("Delete for good", color = Pal.Coral) }
-                TextButton(onClick = { onDelete(false) }) {
-                    Text(
-                        if (plan.forGood == 0) "Move to trash" else if (plan.trash.isEmpty()) "Delete for good" else "Delete",
-                        color = if (plan.forGood == 0) Color.Unspecified else Pal.Coral,
-                    )
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") } },
+    DeleteItemsDialog(
+        "Delete ${files(plan.files.size)}? (${humanSize(plan.bytes)})",
+        plan.files.size, plan.trash.size, plan.low, plan.serviceTrash,
+        onDismiss = onDismiss, onConfirm = onDelete,
     )
 }
