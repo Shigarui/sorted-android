@@ -1,7 +1,7 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.60 (133)** adds an optional one-time trash bypass to manual deletes. Signed APK verified in Drive Apps. Public release needs approval. No physical device updated.
+- **Sorted 1.0.60 (133)** adds an optional one-time trash bypass to manual deletes. Published as the latest public release (v1.0.60, from cc9158a) on 2027-01-02 with Grayson's approval. No physical device updated.
 - Files tested on API 37. Next check the shared dialog in Storage overview and both duplicate finders on a handheld. Prior Fold rotation/drag and live SFTP checks remain open.
 
 ## Dependencies added (and why)
@@ -25,7 +25,6 @@
 ## Next steps
 1. Grayson: once a private repo has a release with an APK, save a key with Contents read-only for it, add owner/name in Manage watches, then Check and Download. This path has only been tested against simulated GitHub answers.
 1. Grayson: create a fine-grained GitHub token (Public repositories, no permissions), save it under Updates → Manage watches → GitHub key, and confirm it says accepted and that the checks left figure is near 5,000.
-1. Build, sign and check the R8 release of 1.0.41 before publishing it. 1.0.36, the latest public release, has the self-watch bug.
 1. Connect a cloud account in Sorted with a private empty test root. Upload a throwaway folder manually, confirm the remote ZIP contents, then confirm a Daily run on unmetered Wi-Fi with sufficient battery using the Scheduled result and a second remote ZIP. Check retention with expired tagged fixtures, a fresh ZIP and an unrelated file. Repeat for remaining providers.
 1. Compare the preview's button mapping with Android key and axis events on a handheld. Pilot Files with per-pane focus, overflow hints and explicit review before transfers or package installation.
 1. On two devices with Deep Access, try one throwaway app folder, cloud upload, cloud restore and a scheduled run after reboot. Verify the restored files inside the target app before relying on a migration.
@@ -88,6 +87,9 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2027-01-02 - Publish Sorted 1.0.60
+- Released the existing Drive Apps APK on Shigarui/sorted-android as v1.0.60. Notes cover everything since 1.0.53 (1.0.54 to 1.0.59 were never public). Checked version 133, the 1.0.53 certificate, zip alignment and the SHA-256 of the publicly downloaded file. No code changed and no device install. Removed the outdated next step about releasing 1.0.41.
+
 ### 2027-01-01 - Offer one-time permanent deletion in Sorted 1.0.60
 - Files, Storage overview, Find duplicates and Game Tools duplicate removal use DeleteItemsDialog. Delete permanently starts unchecked. Confirm with Delete for good to bypass Sorted's trash. Cancel or a new selection resets it. Cloud service trash, automatic rules and preferences are unchanged. DeleteMode.REQUIRE_TRASH fails safely if trash becomes unavailable. No dependencies added.
 - 607 JVM tests passed. Signed R8 build verified against the 1.0.59 certificate. Drive Apps/Sorted-1.0.60.apk SHA-256 901987E9E4128A0A2149F53592EFEEAC732638EFEF232488361E65521EF02F9D. If KSP reports different C and D roots, run build.ps1 from the resolved project directory instead of the junction.
