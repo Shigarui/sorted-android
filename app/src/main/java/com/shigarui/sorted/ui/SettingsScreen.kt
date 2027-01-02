@@ -356,6 +356,7 @@ fun SettingsScreen(onOpenManual: () -> Unit = {}) {
                 if (scheduleEnabled) {
                     Spacer(Modifier.height(6.dp))
                     Text("Interval", style = MaterialTheme.typography.labelMedium)
+                    Text("For rules without a schedule of their own. Set one in the rule, or per folder in Rules → Folder Toggles.", style = MaterialTheme.typography.bodySmall)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(15 to "15m", 30 to "30m", 60 to "1h", 360 to "6h", 720 to "12h", 1440 to "24h").forEach { (mins, lbl) ->
                             FilterChip(

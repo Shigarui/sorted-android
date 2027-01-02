@@ -145,7 +145,7 @@ data class CopyReceipt(val ruleId: String, val path: String, val fingerprint: St
         BookmarkEntity::class,
         CopyReceipt::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class SortedDb : RoomDatabase() {
@@ -169,9 +169,17 @@ abstract class SortedDb : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS copy_receipts (ruleId TEXT NOT NULL, path TEXT NOT NULL, fingerprint TEXT NOT NULL, destination TEXT NOT NULL, PRIMARY KEY(ruleId,path))")
             }
         }
+
+        /** 1.0.61: a schedule per rule and per folder. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sort_rules ADD COLUMN schedule TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE folder_sort_configs ADD COLUMN schedule TEXT NOT NULL DEFAULT ''")
+            }
+        }
         fun build(ctx: Context): SortedDb =
             Room.databaseBuilder(ctx.applicationContext, SortedDb::class.java, "sorted.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

@@ -1,8 +1,8 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.60 (133)** adds an optional one-time trash bypass to manual deletes. Published as the latest public release (v1.0.60, from cc9158a) on 2027-01-02 with Grayson's approval. No physical device updated.
-- Files tested on API 37. Next check the shared dialog in Storage overview and both duplicate finders on a handheld. Prior Fold rotation/drag and live SFTP checks remain open.
+- **Sorted 1.0.61 (134)** gives each Scheduled rule, or each folder, its own interval or time of day. Signed APK in Drive Apps, installed on the RG DDS. Not published: the latest public release is 1.0.60, and a new one needs Grayson's OK.
+- Not tested: schedules on the Fold, Wi-Fi only, overnight in deep sleep, after a reboot, or on NAS, cloud and picked folders. Still open from before: the delete dialog in Storage overview and both duplicate finders on a handheld, Fold rotation/drag, live SFTP.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -87,6 +87,15 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2027-01-02 - Give each rule or folder its own schedule in Sorted 1.0.61
+- `rules/RuleSchedule.kt`: text `every 6h` or `daily 02:00` in a new `schedule` column on rules and folder configs (Room v3 to v4, MIGRATION_3_4). The rule's own wins, then its source folder's, then the app-wide interval. Instant rules keep catching up on the app-wide interval. Backups, the Markdown file, Describe it, the Manual and the README cover it. No dependencies added.
+- `RuleTimerWorker` is one delayed job for the next due rule. It queues `SortRuleWorker` under a separate name, so saving a rule replaces the wait and never cancels a pass that is moving files. Last-run marks live in the `rule_times` preferences on the device only. A new, changed or re-enabled schedule counts from now. A missed run happens once. A rule whose drive is unplugged waits for its next turn.
+- `RuleExecutor.runAll(dueRuleIds)`: rules that aren't due still claim the files they would win, so first match wins holds across schedules.
+- 616 JVM tests passed (9 new, `RuleScheduleTest` and `RuleExecutorTest`). On the RG DDS, signed 1.0.59 to 1.0.61 kept its rules and folder settings. With Sorted's process killed, a 3:52 rule ran at 3:52:26 and a 4:06 rule at 4:13:08. Android held the ready job, so times are approximate by design. The 4:06 rule left a PDF for the higher rule that wasn't due. Folder schedule, off and on again, and a rule on Default also checked. An interval was not waited out on the device.
+- After that test only wording changed (lateness). The final APK was installed and opened on the DDS. Test rules and files were removed. An empty `_sorted_test` entry remains under Folder Toggles, because there is no way to delete one in the app.
+- Describe it misreads a folder named `in` inside a typed path (older quirk, not fixed).
+- Drive Apps/Sorted-1.0.61.apk SHA-256 F3ADF1A4C9FCAE7EA0D59E62B1472F33287AE283CC8EC0028409EA6AD3439E76.
+
 ### 2027-01-02 - Publish Sorted 1.0.60
 - Released the existing Drive Apps APK on Shigarui/sorted-android as v1.0.60. Notes cover everything since 1.0.53 (1.0.54 to 1.0.59 were never public). Checked version 133, the 1.0.53 certificate, zip alignment and the SHA-256 of the publicly downloaded file. No code changed and no device install. Removed the outdated next step about releasing 1.0.41.
 

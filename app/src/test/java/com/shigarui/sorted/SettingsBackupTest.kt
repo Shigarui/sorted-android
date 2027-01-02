@@ -24,7 +24,7 @@ class SettingsBackupTest {
         id = "r1", name = "PDFs", priority = 20, sourceType = StorageType.LOCAL.name, sourcePath = "/storage/emulated/0/Download",
         matchPattern = "pdf", action = RuleAction.MOVE.name, destPath = "/storage/emulated/0/Documents",
         createdAt = 1L, updatedAt = 2L, lastRunAt = 3L, totalMoved = 4, olderThanHours = 5, deleteAfterExtract = true,
-        minSizeBytes = 10, maxSizeBytes = 20, includeSubfolders = true,
+        minSizeBytes = 10, maxSizeBytes = 20, includeSubfolders = true, schedule = "daily 02:00",
     )
 
     @Test fun syncBackupRoundTripsAndLegacyReadersSkipInsteadOfMoving() {
@@ -47,7 +47,7 @@ class SettingsBackupTest {
         prefs = mapOf("show_hidden" to true, "schedule_minutes" to 90, "game_regions" to "USA, Europe"),
         theme = mapOf("BG_START" to 0xFF3E1B07L, "NAV_BAR" to 0x40000000L),
         rules = listOf(rule),
-        folderConfigs = listOf(FolderSortConfigEntity("LOCAL:/a", "LOCAL", "/a", "a", autoSortEnabled = false, watchInstant = true, updatedAt = 9L)),
+        folderConfigs = listOf(FolderSortConfigEntity("LOCAL:/a", "LOCAL", "/a", "a", autoSortEnabled = false, watchInstant = true, updatedAt = 9L, schedule = "every 6h")),
         bookmarks = listOf(BookmarkEntity("b1", "Music", "LOCAL", "/storage/emulated/0/Music", "music", 3)),
         connections = listOf(
             RemoteConnection("nas1", "Home NAS", RemoteProtocol.SFTP, "192.168.1.5", 2222, "me", "/vol", passive = false, hostKeyFingerprint = "SHA256:abc"),

@@ -246,7 +246,7 @@ object ManualContent {
                 ),
                 ManualEntry(
                     "Automatic Folder Sync",
-                    "In Rules, choose two separate local folders on phone, SD or USB. Pick Scheduled and enable the rule schedule in Settings, or choose Manual. Use * for all files or filter as usual. Include subfolders keeps relative paths. Try Dry Run first. One-way sync copies new files and source edits. Two-way sync also brings back files and edits from the other side. Neither propagates deletions: a missing copy can return. If versions already differ on first run or both sides changed, Sorted skips the conflict. Compare them and make both copies identical to resume. Move tree verifies each copy before removing its source and skips occupied names. Sync compares file contents, so large folders may take time. After restoring rules, run once with identical copies to establish the baseline.",
+                    "In Rules, choose two separate local folders on phone, SD or USB. Pick Scheduled, with its own interval or time of day if you like, and turn on scheduled runs in Settings. Or choose Manual. Use * for all files or filter as usual. Include subfolders keeps relative paths. Try Dry Run first. One-way sync copies new files and source edits. Two-way sync also brings back files and edits from the other side. Neither propagates deletions: a missing copy can return. If versions already differ on first run or both sides changed, Sorted skips the conflict. Compare them and make both copies identical to resume. Move tree verifies each copy before removing its source and skips occupied names. Sync compares file contents, so large folders may take time. After restoring rules, run once with identical copies to establish the baseline.",
                 ),
                 ManualEntry(
                     "Delete Rules (Clean-Up)",
@@ -269,8 +269,12 @@ object ManualContent {
                     "Every folder header has an Auto-Sort switch (also managed under Rules → Folder Toggles). Turn a folder OFF to pause all rules scoped to that folder without deleting them.",
                 ),
                 ManualEntry(
+                    "A schedule for one rule or folder",
+                    "Edit a rule, tap Scheduled, then choose Default, Interval (15 minutes to a week) or Time of day. To cover all of a folder's Scheduled rules, open Rules → Folder Toggles and tap Change. A rule's own schedule wins, then its folder's, then the app-wide interval in Settings. Scheduled background runs in Settings must be on, and Wi-Fi only applies to every schedule. A new interval starts counting when you save it. A new time waits for the next time the clock reaches it. Android picks the exact moment: expect up to several minutes late, or longer if the phone is asleep and not charging. A run missed while the phone was off happens once it is back on. If an SD card or USB drive is unplugged at that time, its rule waits for its next turn. Priority still counts: files that belong to a higher rule are left for it, even when a lower rule runs first. Describe it understands 'every 6 hours', 'weekly' and 'every day at 3am'.",
+                ),
+                ManualEntry(
                     "Instant Watch, Schedules & Failure Queue",
-                    "Instant FileObserver sorts files seconds after a download completes (waiting out partial .crdownload/.tmp files). Scheduled WorkManager runs every 15m–24h (optional Wi-Fi only) to catch anything missed, retry queued failures, and prune the 14-day Audit Log in Activity.",
+                    "Instant FileObserver sorts files seconds after a download completes (waiting out partial .crdownload/.tmp files). Scheduled WorkManager runs every 15m–24h (optional Wi-Fi only) to run Scheduled rules without their own schedule, catch anything Instant rules missed, retry queued failures, and prune the 14-day Audit Log in Activity.",
                 ),
             ),
         ),

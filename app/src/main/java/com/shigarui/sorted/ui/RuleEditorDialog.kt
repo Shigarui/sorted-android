@@ -41,6 +41,7 @@ import com.shigarui.sorted.data.TriggerMode
 import com.shigarui.sorted.rules.RuleMatcher
 import com.shigarui.sorted.rules.RulePhrase
 import com.shigarui.sorted.rules.RuleSafety
+import com.shigarui.sorted.rules.RuleSchedule
 import com.shigarui.sorted.storage.FileEntry
 import com.shigarui.sorted.storage.FileKind
 import com.shigarui.sorted.storage.FilePaths
@@ -73,6 +74,8 @@ fun RuleEditorDialog(
     var dstPath by remember { mutableStateOf(initial.destPath) }
     var conflict by remember { mutableStateOf(initial.conflict) }
     var trigger by remember { mutableStateOf(initial.trigger) }
+    var schedule by remember { mutableStateOf(initial.schedule) }
+    val folderConfigs by App.repo.folderConfigsFlow.collectAsState(initial = emptyList())
     val startInDays = initial.olderThanHours > 0 && initial.olderThanHours % 24 == 0
     var ageInDays by remember { mutableStateOf(initial.olderThanHours == 0 || startInDays) }
     var ageText by remember {
@@ -110,6 +113,7 @@ fun RuleEditorDialog(
         r.minSizeBytes?.let { minSize = it }
         r.maxSizeBytes?.let { maxSize = it }
         r.trigger?.let { trigger = it }
+        r.schedule?.let { schedule = it }
         r.deleteAfterExtract?.let { deleteAfterExtract = it }
         r.sourcePath?.let { p ->
             if (isPhone(p)) srcType = StorageType.LOCAL
@@ -504,6 +508,14 @@ fun RuleEditorDialog(
                         FilterChip(selected = trigger == t, onClick = { trigger = t }, label = { Text(t.label) })
                     }
                 }
+                if (trigger == TriggerMode.SCHEDULED) {
+                    val key = SortRuleEntity.folderKeyOf(srcType, srcPath)
+                    val folder = folderConfigs.firstOrNull { it.folderKey == key }?.let { RuleSchedule.parse(it.schedule) }
+                    SchedulePicker(
+                        schedule, "Default",
+                        folder?.let { "${it.label(is24Hour())}, set for this folder" } ?: "${appWideScheduleLabel()}, the app-wide interval in Settings",
+                    ) { schedule = it }
+                }
 
                 if (action == RuleAction.EXTRACT) {
                     Text("If already extracted", style = MaterialTheme.typography.labelMedium)
@@ -570,6 +582,7 @@ fun RuleEditorDialog(
                         destPath = if (keepDest) SortRuleEntity.normalizeKeyPath(dstType, dstPath) else "",
                         destLabel = if (keepDest) FilePaths.name(dstPath).ifBlank { "/" } else "",
                         conflictPolicy = if (action.isSync) ConflictPolicy.SKIP.name else conflict.name,
+                        schedule = if (trigger == TriggerMode.SCHEDULED) schedule else "",
                         triggerMode = if (action.isSync && trigger == TriggerMode.INSTANT) TriggerMode.SCHEDULED.name else trigger.name,
                         updatedAt = System.currentTimeMillis(),
                     )

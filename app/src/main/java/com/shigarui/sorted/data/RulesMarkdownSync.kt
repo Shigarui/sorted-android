@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.shigarui.sorted.AppLog
+import com.shigarui.sorted.rules.RuleSchedule
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,12 +39,15 @@ object RulesMarkdownSync {
         sb.appendLine()
         sb.appendLine("> Human-editable mirror of Sorted's Room DB. Edit on PC and tap **Pull .md edits** in Sorted.")
         sb.appendLine()
+        sb.appendLine("> Optional on a folder line or a rule's action line: `| schedule: every 6h` (m, h or d) or `| schedule: daily 02:00`.")
+        sb.appendLine()
         sb.appendLine("## Folder Toggles")
         if (folderConfigs.isEmpty()) {
             sb.appendLine("_No folder overrides configured yet._")
         } else {
             folderConfigs.sortedBy { it.folderKey }.forEach { cfg ->
-                sb.appendLine("- `${cfg.folderKey}` | label: ${cfg.folderLabel} | autoSort: ${cfg.autoSortEnabled} | instant: ${cfg.watchInstant}")
+                sb.appendLine("- `${cfg.folderKey}` | label: ${cfg.folderLabel} | autoSort: ${cfg.autoSortEnabled} | instant: ${cfg.watchInstant}" +
+                    if (cfg.schedule.isBlank()) "" else " | schedule: ${cfg.schedule}")
             }
         }
         sb.appendLine()
@@ -59,7 +63,8 @@ object RulesMarkdownSync {
                 sb.appendLine("- enabled: `${r.enabled}`")
                 sb.appendLine("- source: `${r.sourceType}` | `${r.sourcePath}` | label: `${r.sourceLabel}` | subfolders: `${r.includeSubfolders}`")
                 sb.appendLine("- match: `${r.backupMatchMode()}` | `${r.matchPattern}` | minBytes: `${r.minSizeBytes}` | maxBytes: `${r.maxSizeBytes}` | olderThanHours: `${r.olderThanHours}`")
-                sb.appendLine("- action: `${r.action}` | conflict: `${r.conflictPolicy}` | trigger: `${r.triggerMode}` | deleteAfterExtract: `${r.deleteAfterExtract}`")
+                sb.appendLine("- action: `${r.action}` | conflict: `${r.conflictPolicy}` | trigger: `${r.triggerMode}` | deleteAfterExtract: `${r.deleteAfterExtract}`" +
+                    if (r.schedule.isBlank()) "" else " | schedule: `${r.schedule}`")
                 sb.appendLine("- dest: `${r.destType}` | `${r.destPath}` | label: `${r.destLabel}`")
             }
         }
@@ -112,6 +117,7 @@ object RulesMarkdownSync {
                     deleteAfterExtract = extractKv(actParts, "deleteAfterExtract").equals("true", ignoreCase = true),
                     conflictPolicy = ConflictPolicy.parse(extractKv(actParts, "conflict").ifBlank { "RENAME" }).name,
                     triggerMode = TriggerMode.parse(extractKv(actParts, "trigger").ifBlank { "INSTANT" }).name,
+                    schedule = RuleSchedule.clean(extractKv(actParts, "schedule")),
                     destType = dstType.name,
                     destPath = dstPath,
                     destLabel = extractKv(dstParts, "label").ifBlank { dstPath.substringAfterLast('/') },
@@ -150,6 +156,7 @@ object RulesMarkdownSync {
                             autoSortEnabled = autoSort,
                             watchInstant = instant,
                             updatedAt = nowMs,
+                            schedule = RuleSchedule.clean(extractKv(parts, "schedule")),
                         )
                     }
                 }

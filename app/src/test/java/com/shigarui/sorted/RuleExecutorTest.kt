@@ -152,6 +152,27 @@ class RuleExecutorTest {
         assertEquals(2, backend.transfers.size)
     }
 
+    @Test fun aRuleThatIsNotDueKeepsItsFilesFromLowerRules() = runTest {
+        for (storage in listOf(StorageType.LOCAL, StorageType.SAF)) {
+            fun rule(id: String, priority: Int, pattern: String, subfolders: Boolean) = SortRuleEntity(
+                id = id, name = id, priority = priority, sourceType = storage.name, sourcePath = "/in", matchPattern = pattern,
+                destPath = "/$id", triggerMode = TriggerMode.SCHEDULED.name, includeSubfolders = subfolders,
+            )
+            fun file(name: String) = FileEntry(storage, "/in/$name", name, false, 10, 20)
+            val backend = FakeBackend(mutableMapOf("/in" to mutableListOf(file("bill.pdf"), file("pic.png"))))
+            val sink = FakeSink(mutableListOf(rule("nightly", 10, "pdf", false), rule("hourly", 20, "*", true)))
+            val executor = RuleExecutor(backend, sink)
+            val scheduled = setOf(TriggerMode.SCHEDULED)
+
+            executor.runAll(scheduled, dueRuleIds = setOf("hourly"))
+            assertEquals(listOf("MOVE:/in/pic.png->/hourly/pic.png"), backend.transfers)
+            backend.filesByFolder.getValue("/in").removeAll { it.name == "pic.png" }
+            executor.runAll(scheduled, dueRuleIds = setOf("nightly"))
+            assertEquals("MOVE:/in/bill.pdf->/nightly/bill.pdf", backend.transfers.last())
+            assertEquals(2, backend.transfers.size)
+        }
+    }
+
     private class FakeSink(
         val rules: MutableList<SortRuleEntity> = mutableListOf(),
         val configs: MutableList<FolderSortConfigEntity> = mutableListOf(),

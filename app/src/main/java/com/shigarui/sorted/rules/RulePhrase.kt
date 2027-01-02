@@ -27,6 +27,8 @@ object RulePhrase {
         val destPath: String? = null,
         val sourcePath: String? = null,
         val trigger: TriggerMode? = null,
+        /** As [RuleSchedule.text], when the sentence says how often. */
+        val schedule: String? = null,
         val deleteAfterExtract: Boolean? = null,
         val understood: List<String> = emptyList(),
     ) {
@@ -49,6 +51,29 @@ object RulePhrase {
         RuleAction.COPY to listOf("copy", "copying", "backup", "back up", "duplicate", "mirror"),
         RuleAction.MOVE to listOf("move", "moving", "put", "send", "organize", "organise", "relocate"),
     ).map { (action, verbs) -> action to verbs.map { Regex("""\b$it\b""") } }
+    private val EVERY_N = Regex("""\bevery (\d{1,3}) ?(minute|min|hour|day|week)s?\b""")
+    private val AT_TIME = Regex("""\bat (\d{1,2})(?::(\d{2}))? ?(am|pm)?\b""")
+
+    /** "every 6 hours", "weekly", "every day at 3am". A time only counts next to a word for daily. */
+    private fun scheduleIn(text: String): RuleSchedule? {
+        fun says(vararg words: String) = words.any { Regex("\\b$it\\b").containsMatchIn(text) }
+        EVERY_N.find(text)?.let { m ->
+            val unit = when (m.groupValues[2]) { "week" -> "d"; else -> m.groupValues[2].take(1) }
+            val n = m.groupValues[1].toInt() * if (m.groupValues[2] == "week") 7 else 1
+            if (n > 0) return RuleSchedule.parse("every $n$unit")
+        }
+        if (says("weekly", "every week")) return RuleSchedule.parse("every 7d")
+        if (says("hourly", "every hour")) return RuleSchedule.parse("every 1h")
+        val night = says("nightly", "every night")
+        if (!night && !says("daily", "every day")) return null
+        AT_TIME.find(text)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            val half = m.groupValues[3]
+            if (half.isNotEmpty() && h in 1..12) return RuleSchedule.parse("daily ${h % 12 + if (half == "pm") 12 else 0}:${m.groupValues[2].ifEmpty { "00" }}")
+            if (half.isEmpty() && m.groupValues[2].isNotEmpty()) return RuleSchedule.parse("daily $h:${m.groupValues[2]}")
+        }
+        return RuleSchedule.parse(if (night) "daily 02:00" else "every 1d")
+    }
     private val punctuation = Regex("""[!?]""")
     private val separators = Regex("""[^a-z0-9.+-]+""")
 
@@ -242,14 +267,16 @@ object RulePhrase {
         val maxSize = MAX_SIZE.find(lower)?.let { m -> bytes(m)?.also { understood += "Smaller than ${m.groupValues[1]} ${m.groupValues[2].uppercase(Locale.US)}" } }
 
         // --- When
+        val schedule = scheduleIn(lower)
         val trigger = when {
             has("manually", "manual", "on demand", "only when i run", "when i tap", "when i press") -> TriggerMode.MANUAL
-            has("every hour", "hourly", "daily", "every day", "nightly", "scheduled", "on a schedule", "every night", "weekly") -> TriggerMode.SCHEDULED
+            has("every hour", "hourly", "daily", "every day", "nightly", "scheduled", "on a schedule", "every night", "weekly") || schedule != null -> TriggerMode.SCHEDULED
             has("instantly", "instant", "right away", "as soon as", "when it lands", "when they land", "immediately", "on arrival") -> TriggerMode.INSTANT
             olderThanHours != null -> TriggerMode.SCHEDULED // brand-new files are never "older than" anything
             else -> null
         }
-        trigger?.let { understood += "Runs: ${it.label}" + if (olderThanHours != null && it == TriggerMode.SCHEDULED) " (age rules need a schedule)" else "" }
+        val scheduled = schedule.takeIf { trigger == TriggerMode.SCHEDULED }
+        trigger?.let { understood += "Runs: ${scheduled?.label(false) ?: it.label}" + if (olderThanHours != null && it == TriggerMode.SCHEDULED) " (age rules need a schedule)" else "" }
 
         val deleteAfter = if (action == RuleAction.EXTRACT &&
             has("delete the archive", "delete archive", "remove the archive", "delete the zip", "delete it", "then delete", "and delete", "remove it after")
@@ -270,6 +297,7 @@ object RulePhrase {
             destPath = destPath,
             sourcePath = sourcePath,
             trigger = trigger,
+            schedule = scheduled?.text,
             deleteAfterExtract = deleteAfter,
             understood = understood,
         )

@@ -156,9 +156,18 @@ class SortedRepo(
             autoSortEnabled = autoSortEnabled,
             watchInstant = watchInstant ?: existing?.watchInstant ?: true,
             updatedAt = System.currentTimeMillis(),
+            schedule = existing?.schedule.orEmpty(),
         )
         db.folderConfigs().upsert(cfg)
         AppLog.i("Repo", "Folder toggle $key -> autoSort=$autoSortEnabled instant=${cfg.watchInstant}")
+        afterRuleMutation()
+    }
+
+    /** Sets when [folderKey]'s Scheduled rules run; blank goes back to the app-wide interval. */
+    suspend fun setFolderSchedule(folderKey: String, schedule: String) {
+        val existing = db.folderConfigs().get(folderKey) ?: return
+        db.folderConfigs().upsert(existing.copy(schedule = schedule, updatedAt = System.currentTimeMillis()))
+        AppLog.i("Repo", "Folder schedule -> ${schedule.ifBlank { "app-wide" }}")
         afterRuleMutation()
     }
 

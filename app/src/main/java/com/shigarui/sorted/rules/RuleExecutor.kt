@@ -106,14 +106,16 @@ class RuleExecutor(
         }
     }
     suspend fun runAll(triggerFilter: Set<TriggerMode>? = null, onlyFolderKey: String? = null,
-        onlyRuleId: String? = null, dryRun: Boolean = false): ExecutionSummary =
-        serialized { runLocked(triggerFilter, onlyFolderKey, onlyRuleId, dryRun) }
+        onlyRuleId: String? = null, dryRun: Boolean = false, dueRuleIds: Set<String>? = null): ExecutionSummary =
+        serialized { runLocked(triggerFilter, onlyFolderKey, onlyRuleId, dryRun, dueRuleIds) }
 
     private suspend fun runLocked(
         triggerFilter: Set<TriggerMode>? = null,
         onlyFolderKey: String? = null,
         onlyRuleId: String? = null,
         dryRun: Boolean = false,
+        /** Null runs every candidate. Otherwise the others still claim the files they would win, but leave them for their own turn. */
+        dueRuleIds: Set<String>? = null,
     ): ExecutionSummary {
         val allRules = sink.getRules()
         val folderConfigs = sink.getFolderConfigs().associateBy { it.folderKey }
@@ -147,7 +149,11 @@ class RuleExecutor(
         }
 
         // Group distinct source folders to avoid listing the same folder repeatedly.
+        fun due(r: RuleMatcher.PreparedRule) = dueRuleIds == null || r.rule.id in dueRuleIds
+        // Picked folders can't be matched by path, so a waiting rule there claims its files from its own listing.
+        val dueSaf = candidateRules.filter { due(it) && it.rule.srcStorage == StorageType.SAF }.mapTo(hashSetOf()) { it.source }
         val sourceScopes = candidateRules
+            .filter { due(it) || (it.rule.srcStorage == StorageType.SAF && it.source in dueSaf) }
             .map { Triple(it.rule.srcStorage, it.source, it.rule.includeSubfolders) }
             .distinct()
             // Visit direct SAF children before recursive listings so both kinds of rule compete for them.
@@ -200,6 +206,7 @@ class RuleExecutor(
                 scanned++
 
                 val winningRule = RuleMatcher.firstPreparedMatch(file, scopedRules, nowMs) ?: continue
+                if (dueRuleIds != null && winningRule.id !in dueRuleIds) continue
                 if (!dryRun && triggerFilter != null) {
                     val failure = pending.firstOrNull { it.ruleId == winningRule.id && it.sourcePath == file.path }
                     if (failure != null && (failure.retryCount >= 8 ||

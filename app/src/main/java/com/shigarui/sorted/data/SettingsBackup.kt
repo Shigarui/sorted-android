@@ -1,5 +1,6 @@
 package com.shigarui.sorted.data
 
+import com.shigarui.sorted.rules.RuleSchedule
 import com.shigarui.sorted.storage.RemoteConnection
 import com.shigarui.sorted.storage.RemoteProtocol
 import org.json.JSONArray
@@ -128,11 +129,12 @@ object SettingsBackup {
         .put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
         .put("lastRunAt", r.lastRunAt).put("totalMoved", r.totalMoved)
         .put("olderThanHours", r.olderThanHours).put("deleteAfterExtract", r.deleteAfterExtract)
+        .put("schedule", r.schedule)
 
     private fun configJson(c: FolderSortConfigEntity) = JSONObject()
         .put("folderKey", c.folderKey).put("folderType", c.folderType).put("folderPath", c.folderPath)
         .put("folderLabel", c.folderLabel).put("autoSortEnabled", c.autoSortEnabled)
-        .put("watchInstant", c.watchInstant).put("updatedAt", c.updatedAt)
+        .put("watchInstant", c.watchInstant).put("updatedAt", c.updatedAt).put("schedule", c.schedule)
 
     private fun bookmarkJson(b: BookmarkEntity) = JSONObject()
         .put("id", b.id).put("label", b.label).put("storageType", b.storageType).put("path", b.path)
@@ -228,6 +230,7 @@ object SettingsBackup {
             totalMoved = o.optInt("totalMoved", 0),
             olderThanHours = o.optInt("olderThanHours", 0),
             deleteAfterExtract = o.optBoolean("deleteAfterExtract", false),
+            schedule = RuleSchedule.clean(o.optString("schedule")),
         )
     }
 
@@ -241,6 +244,7 @@ object SettingsBackup {
             autoSortEnabled = o.optBoolean("autoSortEnabled", true),
             watchInstant = o.optBoolean("watchInstant", true),
             updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            schedule = RuleSchedule.clean(o.optString("schedule")),
         )
     }
 

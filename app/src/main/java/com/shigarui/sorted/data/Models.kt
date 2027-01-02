@@ -141,6 +141,8 @@ data class SortRuleEntity(
     @ColumnInfo(defaultValue = "0") val olderThanHours: Int = 0,
     /** EXTRACT only: delete the archive after a successful extraction. */
     @ColumnInfo(defaultValue = "0") val deleteAfterExtract: Boolean = false,
+    /** SCHEDULED only: `every 6h` or `daily 02:00` (see RuleSchedule); blank follows the folder, then the app-wide interval. */
+    @ColumnInfo(defaultValue = "") val schedule: String = "",
 ) {
     val srcStorage: StorageType get() = StorageType.parse(sourceType)
     val dstStorage: StorageType get() = StorageType.parse(destType)
@@ -179,6 +181,8 @@ data class FolderSortConfigEntity(
     val autoSortEnabled: Boolean = true,
     val watchInstant: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),
+    /** For this folder's Scheduled rules that have no schedule of their own; blank follows the app-wide interval. */
+    @ColumnInfo(defaultValue = "") val schedule: String = "",
 ) {
     val storage: StorageType get() = StorageType.parse(folderType)
 }

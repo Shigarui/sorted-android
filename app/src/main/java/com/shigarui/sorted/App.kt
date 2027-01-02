@@ -124,7 +124,7 @@ class App : Application() {
             },
         )
         watcher = InstantFolderWatcher(repo, executor, prefs)
-        repo.onRulesChanged = { watcher.refreshAsync() }
+        repo.onRulesChanged = { watcher.refreshAsync(); SortScheduler.syncRuleTimes(this) }
         repo.initAsync()
         watcher.refreshAsync()
         SortScheduler.sync(this, prefs)

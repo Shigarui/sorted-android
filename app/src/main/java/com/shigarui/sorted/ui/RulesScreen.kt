@@ -50,6 +50,8 @@ import com.shigarui.sorted.data.StorageType
 import com.shigarui.sorted.data.TriggerMode
 import com.shigarui.sorted.rules.ExecutionSummary
 import com.shigarui.sorted.rules.RuleFactory
+import com.shigarui.sorted.rules.RuleSchedule
+import com.shigarui.sorted.rules.RuleTimes
 import com.shigarui.sorted.storage.LocalStorage
 import kotlinx.coroutines.launch
 import java.io.File
@@ -66,6 +68,9 @@ fun RulesScreen() {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Rules, 1 = Folder Toggles
     var collapsed by rememberMainBarCollapsed(CollapsedBars.RULES)
     var editingRule by remember { mutableStateOf<Pair<SortRuleEntity, Boolean>?>(null) }
+    var folderSchedule by remember { mutableStateOf<com.shigarui.sorted.data.FolderSortConfigEntity?>(null) }
+    val configsByKey = remember(folderConfigs) { folderConfigs.associateBy { it.folderKey } }
+    val is24 = is24Hour()
     var deleteRule by remember { mutableStateOf<SortRuleEntity?>(null) }
     var dryRunPreview by remember { mutableStateOf<ExecutionSummary?>(null) }
     var previewRule by remember { mutableStateOf<String?>(null) }
@@ -164,7 +169,7 @@ fun RulesScreen() {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 PillTag(
-                                    rule.trigger.label,
+                                    RuleTimes.effective(rule, configsByKey)?.label(is24) ?: rule.trigger.label,
                                     when (rule.trigger) {
                                         TriggerMode.INSTANT -> Pal.Mint
                                         TriggerMode.SCHEDULED -> Pal.BlueLight
@@ -247,6 +252,15 @@ fun RulesScreen() {
                                     },
                                 )
                             }
+                            if (cfg.autoSortEnabled) {
+                                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Scheduled rules: " + (RuleSchedule.parse(cfg.schedule)?.label(is24) ?: "app-wide (${appWideScheduleLabel()})"),
+                                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { folderSchedule = cfg }) { Text("Change") }
+                                }
+                            }
                             if (cfg.storage == StorageType.LOCAL && cfg.autoSortEnabled) {
                                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text("Instant watch (FileObserver)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -281,6 +295,13 @@ fun RulesScreen() {
                 }
             },
         )
+    }
+
+    folderSchedule?.let { cfg ->
+        FolderScheduleDialog(cfg, { folderSchedule = null }) { picked ->
+            folderSchedule = null
+            scope.launch { App.repo.setFolderSchedule(cfg.folderKey, picked) }
+        }
     }
 
     deleteRule?.let { r ->
