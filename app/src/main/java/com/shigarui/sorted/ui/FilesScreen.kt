@@ -2280,18 +2280,22 @@ private fun FilePaneView(
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = fileKindIcon(entry.kind),
-                                    contentDescription = null,
-                                    tint = fileKindColor(entry.kind),
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .paneDragSource(dragIcon, pane, entry)
-                                        .combinedClickable(
-                                            onClick = { onFocus(); pane.toggleMark(entry.path) },
-                                            onLongClick = if (dragIcon) null else ({ onFocus(); pane.markThrough(entry.path) }),
-                                        ),
-                                )
+                                // Compose 1.7 crashes (ClassCastException in LayoutNode.setDensity) when a drag source is kept while
+                                // the text size or density changes, so a new size gets a new icon.
+                                androidx.compose.runtime.key(androidx.compose.ui.platform.LocalDensity.current) {
+                                    Icon(
+                                        imageVector = fileKindIcon(entry.kind),
+                                        contentDescription = null,
+                                        tint = fileKindColor(entry.kind),
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .paneDragSource(dragIcon, pane, entry)
+                                            .combinedClickable(
+                                                onClick = { onFocus(); pane.toggleMark(entry.path) },
+                                                onLongClick = if (dragIcon) null else ({ onFocus(); pane.markThrough(entry.path) }),
+                                            ),
+                                    )
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(

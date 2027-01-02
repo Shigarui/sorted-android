@@ -1,7 +1,8 @@
 # HANDOFF — Sorted (Android)
 
 ## Current state
-- **Sorted 1.0.58 (131)** makes each file type in Storage overview open a list of its files to sort, check and delete. Publisher-signed R8 APK in Drive Apps. Not installed on a phone or published. The last public release is 1.0.53. Still untested from 1.0.57: reading NAS space over a live SFTP connection.
+- **Sorted 1.0.59 (132)** fixes the Files crash when rotating and changing text size together. Signed APK verified in Drive Apps. API 37 emulator passed twice. No physical device tested. Public release needs approval (latest v1.0.53).
+- Next check when available: repeat on the Fold with permission and verify dragging between panes. Live SFTP space reporting from 1.0.57 remains unverified.
 
 ## Dependencies added (and why)
 - `androidx.compose:compose-bom:2025.02.00` + Material3 + Icons Extended + Activity Compose: Grayson Compose UI framework.
@@ -45,7 +46,6 @@
 4. P1 roadmap: SMB (`smbj` or `jcifs-ng`) as another connection type; Google "Shared with me" / shared drives; media thumbnails via Coil.
 
 ## Open issues
-- **Crash when rotation and text size change at the same moment** (found 2026-12-30, same in 1.0.57 and 1.0.58, every time on an API 37 emulator with Files open). `ClassCastException` in `LayoutNode.setDensity` while the file list's LazyColumn composes. Repeat: `adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 1; settings put system font_scale 1.3'`. Either change alone is fine. Not tested: the Fold, where unfolding can change size and density together. Suspect the moved screen (`movableContentOf` in `MainActivity.Root`).
 - An APK added late to an already quiet release can take up to about 40 hours to appear (by design; a single-app Check shows it at once).
 - The three version 1.0 packages on emulator-5580 are test stubs with one signer. The live Flycast and melonDS downloads both verified but showed “Installed signature does not match”. The installer chain, backups and cancellation were verified on 2026-12-21 with AdAway and Droid-ify (see Current state). Android reported an input timeout on 1.0.31 when switching to Files and sending controller Select during a download under load. The retry completed and Select worked on idle 1.0.32. The cause is unconfirmed.
 - 0.9.29 not tested live: recovery on SFTP/FTP and picked (SAF) folders (only the Android/data helper path was staged on the DDS; JVM tests cover the logic), and a real kill mid-swap (staged files + journal instead).
@@ -88,6 +88,11 @@
   - `public` = **public** GitHub repo `Shigarui/sorted` — **only push to `public` (`git push public main`) when Grayson explicitly asks to roll out a release**. Repo-local `user.email` is `88568178+Shigarui@users.noreply.github.com`.
 
 ## Session log
+### 2027-01-01 - Fix the Files crash on simultaneous rotation and text scaling in Sorted 1.0.59
+- Finished the pending FilesScreen change. Keying the file icon by LocalDensity recreates the drag source when density or font scale changes. No dependencies added. Rule scheduling is unchanged.
+- Reproduced on signed 1.0.58 on a disposable API 37 emulator. The ClassCastException involved DragSourceNodeWithDefaultPainter and PointerInputModifierNode. On signed 1.0.59, tests/RotateFiles.ps1 passed twice (portrait 1.0 to two-pane landscape 1.3 and back, same process and Files visible). No physical Fold or drag gesture test.
+- build.ps1 -Test -Release succeeded, 605 JVM tests passed. Certificate matches 1.0.58. Drive Apps/Sorted-1.0.59.apk SHA-256 F37EA817A1D1B4E4ED5C74A8AF73466B28B91CFF916A3BBA10105AAB3CBD9F68.
+
 ### 2026-12-30 - Open and prune the files behind each storage type in Sorted 1.0.58
 - `storage/CategoryFiles.kt` and `ui/CategoryFilesUi.kt`. `StorageUsage.local/folder` take an `onFile` callback that gets exactly the files counted in a category, so list and total always match (Android/data, obb and trash are left out of both). Phone and drives are read again when a type is tapped. Connections and picked folders keep their list from the scan, so tapping doesn't scan the network again. Limits: the 20,000 largest per type on the phone and drives, 2,000 on connections. The screen says when a list is cut.
 - Deletes go through `StorageRouter.delete`: Sorted's trash, the service's trash, or for good, and the confirmation says which. If the trash was promised but isn't available, the file stays. A phone or drive file whose size or date changed since the scan is left alone. Connections are not re-checked before deleting.
